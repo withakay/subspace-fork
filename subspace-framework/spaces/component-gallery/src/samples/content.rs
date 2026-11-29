@@ -93,7 +93,7 @@ pub(crate) const ITEMS: &[Item] = &[
     Item {
         name: "badge::Pill",
         source: "board-kit/dashboard/src/badge/pill.rs",
-        used_in: "Channels composer draft limits.",
+        used_in: "Channels composer draft limits, and the PRs Space's state pill with its glyph and outline.",
         samples: pills,
         kit: None,
     },

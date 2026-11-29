@@ -233,6 +233,24 @@ pub struct Detail {
     pub sections: Vec<Section>,
 }
 
+/// The width of a row's leading glyph slot, in row-font ems. Glyphs differ
+/// in width (`⑂` is narrower than `⇅`), so each sits centred in one slot and
+/// the titles after them line up.
+pub const GLYPH_SLOT_EM: f32 = 1.25;
+
+/// A row's leading glyph, centred in a slot of [`GLYPH_SLOT_EM`]. Use it in
+/// `ListDashboard::row_leading` to keep the shared alignment.
+pub fn glyph_slot(glyph: &Glyph, tokens: &crate::Tokens) -> gpui_kit::Div {
+    use gpui_kit::{ParentElement as _, Styled as _};
+    gpui_kit::div()
+        .flex_shrink_0()
+        .w(tokens.row_font * GLYPH_SLOT_EM)
+        .flex()
+        .justify_center()
+        .text_color(tokens.glyph(glyph))
+        .child(glyph.text.clone())
+}
+
 /// Whether the list has loaded (REQ-13).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum LoadStatus {
@@ -652,6 +670,13 @@ pub trait ListDashboard: Dashboard {
 
     /// Optional friendly header text. The underlying ID stays available to menus.
     fn panel_header_label(&self, _key: &str) -> Option<SharedString> {
+        None
+    }
+
+    /// The panel property `label` of row `key` as a status pill: its glyph
+    /// and tone, with the value as its text. `None`, the default, draws the
+    /// value as plain text.
+    fn prop_pill(&self, _key: &str, _label: &str) -> Option<(crate::panel::IconName, Tone)> {
         None
     }
 

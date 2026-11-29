@@ -9,6 +9,7 @@ use gpui_kit::{
 use subspace_framework::dashboard::workspace::{SpaceDock, SpaceDocks, text_edge};
 use subspace_framework::dashboard::{Dashboard as _, Tokens};
 
+mod inspector_detail;
 mod workspace;
 
 struct BoardWindow {

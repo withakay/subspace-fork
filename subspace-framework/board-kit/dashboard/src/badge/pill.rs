@@ -2,11 +2,14 @@
 
 use crate::{Tokens, Tone};
 use gpui_kit::component::tag::Tag;
+use gpui_kit::component::{Icon, Sizable as _, h_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, RenderOnce,
     Role, SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
     div,
 };
+use subspace_lucide::IconName;
 
 const PADDING_X_PX: f32 = 8.0;
 const PADDING_Y_PX: f32 = 2.0;
@@ -50,12 +53,15 @@ fn ink(tone: PillTone, hue: Option<Tone>, tokens: &Tokens) -> gpui_kit::Hsla {
 
 /// A small, fully rounded status pill, reusable by any Space.
 #[derive(IntoElement)]
+// qual:allow(srp, god_struct) reason: "Each setter is one independent option on one rendered pill (tone, glyph, state outline, accessible label); render reads them all together."
 pub struct Pill {
     id: ElementId,
     text: SharedString,
     label: SharedString,
     tone: PillTone,
     hue: Option<Tone>,
+    icon: Option<IconName>,
+    state: bool,
 }
 
 impl Pill {
@@ -67,6 +73,8 @@ impl Pill {
             text,
             tone: PillTone::Muted,
             hue: None,
+            icon: None,
+            state: false,
         }
     }
 
@@ -86,6 +94,27 @@ impl Pill {
         }
     }
 
+    /// A glyph before the text, in the pill's colour, such as a pull
+    /// request's state. The text stays, so the colour is never the only
+    /// signal.
+    pub fn icon(self, icon: IconName) -> Self {
+        Self {
+            icon: Some(icon),
+            ..self
+        }
+    }
+
+    /// A state pill, such as a pull request's: the tone draws the glyph and
+    /// a one-pixel outline, and the label takes the theme's foreground, so
+    /// the label reads at 4.5:1 on any tone's tint and the outline stands
+    /// at 3:1 against the surface.
+    pub fn state(self) -> Self {
+        Self {
+            state: true,
+            ..self
+        }
+    }
+
     /// A fuller status description for assistive technology.
     pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = label.into();
@@ -97,7 +126,11 @@ impl RenderOnce for Pill {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let tokens = Tokens::current(cx);
         let foreground = ink(self.tone, self.hue, &tokens);
-        let fill = background(foreground);
+        let Colours {
+            fill,
+            label,
+            outline,
+        } = colours(foreground, self.state, &tokens);
         div()
             .id(self.id)
             .test_support()
@@ -105,14 +138,46 @@ impl RenderOnce for Pill {
             .aria_label(self.label)
             .flex_shrink_0()
             .child(
-                Tag::custom(fill, foreground, fill)
-                    .border_0()
+                Tag::custom(fill, label, outline)
+                    .when(!self.state, |tag| tag.border_0())
                     .rounded_full()
                     .px(padding(&tokens, PADDING_X_PX))
                     .py(padding(&tokens, PADDING_Y_PX))
                     .text_size(tokens.caption_size())
-                    .child(self.text),
+                    .child(
+                        h_flex()
+                            .gap_1()
+                            .children(
+                                self.icon
+                                    .map(|icon| Icon::from(icon).xsmall().text_color(foreground)),
+                            )
+                            .child(self.text),
+                    ),
             )
+    }
+}
+
+/// A pill's fill, label and outline colours.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Colours {
+    fill: gpui_kit::Hsla,
+    label: gpui_kit::Hsla,
+    outline: gpui_kit::Hsla,
+}
+
+/// The tinted fill under the tone's text; a state pill takes the foreground
+/// for its label and the tone for its outline.
+fn colours(tone: gpui_kit::Hsla, state: bool, tokens: &Tokens) -> Colours {
+    let fill = background(tone);
+    let (label, outline) = if state {
+        (tokens.fg, tone)
+    } else {
+        (tone, fill)
+    };
+    Colours {
+        fill,
+        label,
+        outline,
     }
 }
 
@@ -144,6 +209,23 @@ mod tests {
     }
 
     #[test]
+    fn state_pills_meet_text_and_outline_contrast_on_every_tone() {
+        use crate::contrast::{composite, ratio_over};
+        let tokens = Tokens::with_density(&crate::density::Density::default());
+        for tone in [Tone::Muted, Tone::Green, Tone::Magenta, Tone::Red] {
+            let ink = tokens.tone(tone);
+            for surface in [tokens.bg, tokens.pane] {
+                let colours = super::colours(ink, true, &tokens);
+                let fill = composite(colours.fill.to_rgb(), surface.to_rgb());
+                let label = ratio_over(colours.label.to_rgb(), fill);
+                let outline = ratio_over(colours.outline.to_rgb(), surface.to_rgb());
+                assert!(label >= 4.5, "{tone:?} label {label:.2}");
+                assert!(outline >= 3.0, "{tone:?} outline {outline:.2}");
+            }
+        }
+    }
+
+    #[test]
     fn a_named_hue_takes_its_theme_colour_over_the_semantic_tone() {
         let tokens = Tokens::with_density(&crate::density::Density::default());
         assert_eq!(ink(PillTone::Danger, None, &tokens), tokens.red);
@@ -159,5 +241,10 @@ mod tests {
             .tone(PillTone::Warning)
             .hue(Tone::Blue);
         assert_eq!((pill.tone, pill.hue), (PillTone::Warning, Some(Tone::Blue)));
+        assert_eq!(pill.icon, None);
+        let state = Pill::new("state", "Merged")
+            .hue(Tone::Magenta)
+            .icon(subspace_lucide::IconName::GitMerge);
+        assert_eq!(state.icon, Some(subspace_lucide::IconName::GitMerge));
     }
 }

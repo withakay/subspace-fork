@@ -139,3 +139,5 @@ If you want to build a Space or know what the Framework offers one, read
   Settings › Layout › Navigator position and `lozenge::LozengeGroup`.
 - [Segmented lozenges and collapsible detail lists](changes/segmented-lozenges-detail-lists/README.md):
   joined lozenge segments and `detail_list::DetailList`.
+- [PRs state pill, arrow keys and full detail](changes/prs-state-pill/README.md):
+  `Pill::state`, `prop_pill`, `glyph_slot` and the PRs Space.

@@ -119,7 +119,7 @@ fn one_click_selects_and_fills_the_inspector_without_opening_the_page(cx: &mut T
         assert!(window.try_find("github-page").is_none());
         let title = window.find("gh-peek-title");
         assert_eq!(title.label(), Some("Add paging to the work items endpoint"));
-        assert_eq!(window.find("gh-peek-state").label(), Some("Open"));
+        assert_eq!(window.find("gh-peek-state").label(), Some("State: Open"));
     });
     cx.update(|window, cx| window.click("gh-peek-open", cx));
     settle(cx);
@@ -169,7 +169,7 @@ fn the_inspector_switch_and_close_hide_and_show_the_inspector(cx: &mut TestAppCo
     cx.update(|window, _| assert!(window.try_find("gh-peek-empty").is_some()));
 }
 
-fn load_detail(board: &mut Github, cx: &mut Context<Github>) {
+pub(super) fn load_detail(board: &mut Github, cx: &mut Context<Github>) {
     let item = sample::items().remove(0);
     let key = item.key.clone();
     let detail = GhItemDetail {
@@ -242,7 +242,7 @@ fn the_footer_assign_button_and_the_key_open_the_assignee_menu(cx: &mut TestAppC
 }
 
 /// The sample pull requests as the current view, in three repositories.
-fn load_sample_view(board: &mut Github, cx: &mut Context<Github>) {
+pub(super) fn load_sample_view(board: &mut Github, cx: &mut Context<Github>) {
     let mut items = sample::items();
     items.retain(|item| item.kind == ItemKind::Pr);
     let mut account = Account::default();
