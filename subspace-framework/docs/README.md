@@ -68,6 +68,8 @@ If you want to build a Space or know what the Framework offers one, read
 
 - [Agent chat](agent-chat.md): the chat pane, engines, sessions, approvals and
   canvases.
+- [Copilot cloud tasks](copilot-cloud-tasks.md): app-owned subject kinds,
+  private task references, dispatch state and GitHub evidence reads.
 - [Pi chat engine](pi-chat.md): setup, tool permissions and limits.
 - [ACP agent chat engine](acp-chat.md): OpenCode, Claude Code, Codex, Gemini CLI
   and custom agents over ACP.
@@ -125,3 +127,5 @@ If you want to build a Space or know what the Framework offers one, read
   `ListDashboard::failed_actions` and `failed_note` before Retry.
 - [An app's default chat engine](changes/default-chat-engine/README.md):
   `core::config::configure_default_chat_engine` for configs that name none.
+- [App-owned Copilot task subjects](changes/copilot-task-subjects/README.md):
+  registered subject kinds and tasks started for them.

@@ -10,7 +10,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{config, state};
 
+mod subjects;
 mod submission;
+pub use subjects::{is_registered_subject_kind, register_subject_kind};
 pub use submission::{SUBMISSION_TIMEOUT, Submission, SubmissionTimeout};
 
 const MAX_SUBJECT_TASKS: usize = 50;
@@ -95,7 +97,7 @@ impl TaskStore {
         file.version = FILE_VERSION;
         file.subjects.retain(|subject, entries| {
             entries.retain(valid_entry);
-            valid_subject(subject)
+            subject_parts(subject).is_some()
         });
         Ok(file)
     }
@@ -134,7 +136,9 @@ impl TaskStore {
     /// Every reference the file holds, with the subject that owns it.
     pub fn all(&self) -> io::Result<Vec<SubjectTaskRef>> {
         let _guard = WRITES.lock().unwrap_or_else(PoisonError::into_inner);
-        Ok(flatten(self.read()?.subjects))
+        let mut subjects = self.read()?.subjects;
+        subjects.retain(|subject, _| valid_subject(subject));
+        Ok(flatten(subjects))
     }
 
     /// Turns alerts on or off for every reference to `task_id`. `false` means
@@ -196,14 +200,17 @@ fn apply_monitor(
 }
 
 fn valid_subject(subject: &str) -> bool {
-    let Some((kind, id)) = subject.split_once(':') else {
-        return false;
-    };
-    matches!(kind, "chat" | "other")
+    subject_parts(subject).is_some_and(|(kind, _)| is_registered_subject_kind(kind))
+}
+
+fn subject_parts(subject: &str) -> Option<(&str, &str)> {
+    let (kind, id) = subject.split_once(':')?;
+    (subjects::valid_kind(kind)
         && (1..=MAX_SUBJECT_ID_CHARS).contains(&id.len())
         && id
             .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b"._:/-".contains(&byte))
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._:/-".contains(&byte)))
+    .then_some((kind, id))
 }
 
 fn valid_entry(entry: &TaskRef) -> bool {
@@ -221,7 +228,7 @@ mod tests {
     use std::sync::Arc;
     use std::thread;
 
-    use super::{TaskRef, TaskStore};
+    use super::{TaskRef, TaskStore, register_subject_kind};
 
     fn entry(id: &str) -> TaskRef {
         TaskRef {
@@ -230,6 +237,64 @@ mod tests {
             created_at: "2026-10-03T00:00:00Z".into(),
             monitor: true,
         }
+    }
+
+    #[test]
+    fn app_subject_records_survive_reload() {
+        register_subject_kind("example-finding").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("tasks.json");
+        let store = TaskStore::new(file.clone());
+        store
+            .record("example-finding:issue-7", entry("task-7"))
+            .unwrap();
+        let loaded = TaskStore::new(file)
+            .tasks("example-finding:issue-7")
+            .unwrap();
+        assert_eq!(loaded, [entry("task-7")]);
+    }
+
+    #[test]
+    fn an_existing_app_subject_fixture_loads() {
+        let kind =
+            std::env::var("SUBSPACE_TEST_TASK_KIND").unwrap_or_else(|_| "example-finding".into());
+        register_subject_kind(&kind).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("tasks.json");
+        fs::write(
+            &file,
+            r#"{"version":1,"subjects":{"example-finding:issue-7":[{"repo":"example-org/example-app","taskId":"task-7","createdAt":"2026-10-03T00:00:00Z"}]}}"#.replace("example-finding", &kind),
+        ).unwrap();
+        let loaded = TaskStore::new(file)
+            .tasks(&format!("{kind}:issue-7"))
+            .unwrap();
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].repo, "example-org/example-app");
+        assert_eq!(loaded[0].task_id, "task-7");
+        assert!(loaded[0].monitor);
+    }
+
+    #[test]
+    fn unregistered_subjects_are_rejected_but_not_deleted_by_other_writes() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("tasks.json");
+        let fixture = r#"{"version":2,"subjects":{"unregistered-finding:issue-7":[{"repo":"example-org/example-app","taskId":"task-7","createdAt":"2026-10-03T00:00:00Z","monitor":false}]}}"#;
+        fs::write(&file, fixture).unwrap();
+        let store = TaskStore::new(file.clone());
+        assert!(store.tasks("unregistered-finding:issue-7").is_err());
+        assert!(
+            store
+                .record("unregistered-finding:issue-7", entry("task-8"))
+                .is_err()
+        );
+        assert!(store.all().unwrap().is_empty());
+        store.record("chat:task-9", entry("task-9")).unwrap();
+        let saved: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
+        assert_eq!(
+            saved["subjects"]["unregistered-finding:issue-7"][0]["taskId"],
+            "task-7"
+        );
     }
 
     #[test]
