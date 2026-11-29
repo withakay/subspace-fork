@@ -24,6 +24,8 @@ mod summary;
 mod supervisor;
 #[path = "runtime/tabs.rs"]
 mod tabs;
+#[path = "runtime/tool_logging.rs"]
+mod tool_logging;
 use crate::ChatPreferences;
 pub use export::export_file_name;
 

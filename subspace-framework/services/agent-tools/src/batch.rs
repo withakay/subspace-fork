@@ -128,6 +128,43 @@ impl<S: WriteService> AgentTool for WriteTool<S> {
         self.execute(batch.operations, invocation.approval, invocation.monitor)
             .await
     }
+
+    fn log_outcome<'a>(
+        &self,
+        result: &'a Result<Value, String>,
+    ) -> (crate::call_log::Outcome, Option<&'a str>) {
+        (logged_batch_outcome(result), logged_batch_error(result))
+    }
+}
+
+fn logged_batch_error(result: &Result<Value, String>) -> Option<&str> {
+    match result {
+        Err(error) => Some(error),
+        Ok(value) => value["results"]
+            .as_array()?
+            .iter()
+            .find_map(|step| step["error"].as_str()),
+    }
+}
+
+fn logged_batch_outcome(result: &Result<Value, String>) -> crate::call_log::Outcome {
+    use crate::call_log::Outcome;
+    let Ok(value) = result else {
+        return Outcome::Failed;
+    };
+    if value["approved"] == false {
+        return Outcome::Refused;
+    }
+    let Some(results) = value["results"].as_array() else {
+        return Outcome::Failed;
+    };
+    if results.iter().any(|result| result["started"] == false) {
+        return Outcome::Interrupted;
+    }
+    if results.iter().any(|result| result["success"] == false) {
+        return Outcome::Partial;
+    }
+    Outcome::Success
 }
 
 fn prepare<S: WriteService>(
@@ -215,6 +252,23 @@ mod tests {
     use serde_json::{Value, json};
     use std::sync::{Arc, Mutex};
 
+    fn logged_outcome(id: u64) -> String {
+        subspace_core::log::recent()
+            .into_iter()
+            .find(|record| {
+                record
+                    .fields
+                    .iter()
+                    .any(|(key, value)| key == "call" && value == &id.to_string())
+            })
+            .unwrap()
+            .fields
+            .into_iter()
+            .find(|(key, _)| key == "outcome")
+            .unwrap()
+            .1
+    }
+
     #[derive(Clone, Serialize, Deserialize)]
     #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
     enum Operation {
@@ -295,7 +349,13 @@ mod tests {
     async fn a_denied_batch_writes_nothing_and_asks_once_with_every_body() {
         let tool = tool();
         let (approval, invocation) = test_support::invocation(notes(&["first", "second"]), false);
-        let value = tool.call(invocation).await.unwrap();
+        let mut call = crate::call_log::CallLog::new(
+            crate::call_log::Caller::Copilot,
+            Some("notes_write"),
+            &invocation.arguments,
+        );
+        let value = call.run(&tool, invocation).await.unwrap();
+        assert_eq!(logged_outcome(call.id()), "refused");
         assert_eq!(value["approved"], false);
         assert!(written(&tool).is_empty());
         let summaries = approval.summaries();
@@ -312,7 +372,12 @@ mod tests {
             approval: Arc::new(crate::Unattended),
             monitor: Arc::new(crate::Unmonitored),
         };
-        assert_eq!(tool.call(invocation).await.unwrap()["approved"], false);
+        assert_eq!(
+            crate::call_log::dispatch(&tool, invocation, crate::call_log::Caller::Mcp)
+                .await
+                .unwrap()["approved"],
+            false
+        );
         assert!(written(&tool).is_empty());
         let (_, refused) = test_support::invocation(notes(&["sensitive"]), false);
         assert_eq!(tool.call(refused).await.unwrap()["approved"], false);
@@ -344,7 +409,13 @@ mod tests {
     async fn a_partial_failure_is_visible_never_retried_and_approval_does_not_carry_over() {
         let tool = tool();
         let (approval, invocation) = test_support::invocation(notes(&["fail", "second"]), true);
-        let value = tool.call(invocation).await.unwrap();
+        let mut call = crate::call_log::CallLog::new(
+            crate::call_log::Caller::Mcp,
+            Some("notes_write"),
+            &invocation.arguments,
+        );
+        let value = call.run(&tool, invocation).await.unwrap();
+        assert_eq!(logged_outcome(call.id()), "partial_failure");
         assert_eq!(value["results"][0]["success"], false);
         assert!(
             value["results"][0]["warning"]
@@ -368,18 +439,18 @@ mod tests {
     async fn progress_precedes_each_operation_and_cancellation_starts_no_more() {
         let tool = tool();
         let monitor = Arc::new(RecordingMonitor::cancel_after(1));
-        let value = tool
-            .execute(
-                vec![
-                    Operation::Note { body: "a".into() },
-                    Operation::Note { body: "b".into() },
-                    Operation::Note { body: "c".into() },
-                ],
-                Arc::new(crate::Unattended),
-                monitor.clone(),
-            )
-            .await
-            .unwrap();
+        let invocation = crate::Invocation {
+            arguments: notes(&["a", "b", "c"]),
+            approval: Arc::new(crate::Unattended),
+            monitor: monitor.clone(),
+        };
+        let mut call = crate::call_log::CallLog::new(
+            crate::call_log::Caller::Copilot,
+            Some("notes_write"),
+            &invocation.arguments,
+        );
+        let value = call.run(&tool, invocation).await.unwrap();
+        assert_eq!(logged_outcome(call.id()), "interrupted_unknown");
         assert_eq!(monitor.reports(), [(0, 3)]);
         assert_eq!(written(&tool), ["a"]);
         assert_eq!(value["results"][1]["started"], false);

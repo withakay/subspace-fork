@@ -18,6 +18,7 @@ use rmcp::{ErrorData, RoleServer, ServerHandler};
 use serde_json::{Map, Value};
 use std::sync::Arc;
 use std::sync::RwLock;
+use subspace_agent_tools::call_log::{CallLog, Caller, Outcome, dispatch};
 use subspace_agent_tools::{
     Access, AgentTool, Approval, CallMonitor, Invocation, ToolSpec, Unattended, Unmonitored,
 };
@@ -83,6 +84,32 @@ impl ToolServer {
 
     pub(crate) fn cancel(&self) {
         self.cancel.cancel();
+    }
+
+    /// Runs the call through `log`, then waits until every progress report it
+    /// made is sent, so none follows the response.
+    async fn call(
+        &self,
+        tool: Arc<dyn AgentTool>,
+        arguments: Value,
+        context: &RequestContext<RoleServer>,
+        mut log: CallLog,
+    ) -> Result<Value, String> {
+        let (monitor, forwarder) = Monitor::start(context, self.cancel.clone());
+        let outcome = log
+            .run(
+                tool.as_ref(),
+                Invocation {
+                    arguments,
+                    approval: self.approval.clone(),
+                    monitor,
+                },
+            )
+            .await;
+        if let Some(forwarder) = forwarder {
+            let _ = forwarder.await;
+        }
+        outcome
     }
 }
 
@@ -165,23 +192,18 @@ impl ServerHandler for ToolServer {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
+        let arguments = Value::Object(request.arguments.unwrap_or_default());
+        let mut log = CallLog::new(Caller::Mcp, None, &arguments);
         let tool = self
             .snapshot()
             .tools
             .get(&request.name)
             .cloned()
             .ok_or_else(|| {
+                log.finish(Outcome::UnknownTool, None, None);
                 ErrorData::invalid_params(format!("Unknown tool: {}", request.name), None)
             })?;
-        let arguments = Value::Object(request.arguments.unwrap_or_default());
-        let outcome = call(
-            tool,
-            arguments,
-            &context,
-            self.approval.clone(),
-            self.cancel.clone(),
-        )
-        .await;
+        let outcome = self.call(tool, arguments, &context, log).await;
         Ok(CallToolResponse::Complete(named_call_result(
             &request.name,
             outcome,
@@ -213,35 +235,16 @@ fn resource_templates(server: &ToolServer) -> Vec<ResourceTemplate> {
     .collect()
 }
 
-/// Runs the call, then waits until every progress report it made is sent,
-/// so none follows the response.
-async fn call(
-    tool: Arc<dyn AgentTool>,
-    arguments: Value,
-    context: &RequestContext<RoleServer>,
-    approval: Arc<dyn Approval>,
-    shutdown: CancellationToken,
-) -> Result<Value, String> {
-    let (monitor, forwarder) = Monitor::start(context, shutdown);
-    let outcome = tool
-        .call(Invocation {
-            arguments,
-            approval,
-            monitor,
-        })
-        .await;
-    if let Some(forwarder) = forwarder {
-        let _ = forwarder.await;
-    }
-    outcome
-}
-
 async fn call_unmonitored(tool: Arc<dyn AgentTool>, arguments: Value) -> Result<Value, String> {
-    tool.call(Invocation {
-        arguments,
-        approval: Arc::new(Unattended),
-        monitor: Arc::new(Unmonitored),
-    })
+    dispatch(
+        tool.as_ref(),
+        Invocation {
+            arguments,
+            approval: Arc::new(Unattended),
+            monitor: Arc::new(Unmonitored),
+        },
+        Caller::Mcp,
+    )
     .await
 }
 

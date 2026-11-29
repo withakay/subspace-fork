@@ -3,6 +3,7 @@
 //! either consumer. No GPUI and no SDK dependency.
 
 mod batch;
+pub mod call_log;
 mod chat_server;
 pub mod envelope;
 pub mod help;
@@ -180,6 +181,17 @@ pub trait AgentTool: Send + Sync {
     fn spec(&self) -> &ToolSpec;
     /// The result, or an error message the caller can read and act on.
     async fn call(&self, invocation: Invocation) -> Result<Value, String>;
+
+    /// Classifies this tool's documented result contract, never arbitrary data keys.
+    fn log_outcome<'a>(
+        &self,
+        result: &'a Result<Value, String>,
+    ) -> (call_log::Outcome, Option<&'a str>) {
+        (
+            call_log::Outcome::from_result(result),
+            result.as_ref().err().map(String::as_str),
+        )
+    }
 }
 
 /// A board's tools for one environment.

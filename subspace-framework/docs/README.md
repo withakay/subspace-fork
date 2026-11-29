@@ -151,3 +151,5 @@ If you want to build a Space or know what the Framework offers one, read
   `contrast::legible`, the accent marks and the bundled theme lint.
 - [Log view virtualisation](changes/log-view-virtualisation/README.md):
   only the log rows in and near the viewport are built.
+- [Agent tool-call log](changes/agent-tool-call-log/README.md):
+  one bounded `agent.tools` record for each tool call.

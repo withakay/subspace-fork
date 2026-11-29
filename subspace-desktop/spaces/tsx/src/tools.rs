@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use subspace_framework::agent_tools::{
-    AgentTool, Invocation, ReadTool, ToolEnvironment, ToolSpec, WriteTool,
+    AgentTool, Invocation, ReadTool, ToolEnvironment, ToolSpec, WriteTool, call_log,
 };
 
 use crate::drafts::{Draft, Drafts, Name};
@@ -47,6 +47,13 @@ struct InAppOnly(WriteTool<TsxTools>);
 impl AgentTool for InAppOnly {
     fn spec(&self) -> &ToolSpec {
         self.0.spec()
+    }
+
+    fn log_outcome<'a>(
+        &self,
+        result: &'a Result<Value, String>,
+    ) -> (call_log::Outcome, Option<&'a str>) {
+        self.0.log_outcome(result)
     }
 
     async fn call(&self, invocation: Invocation) -> Result<Value, String> {

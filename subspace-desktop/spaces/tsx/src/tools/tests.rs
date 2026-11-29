@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use serde_json::{Value, json};
+use subspace_framework::agent_tools::call_log::Outcome;
 use subspace_framework::agent_tools::test_support::{RecordingApproval, environment};
 use subspace_framework::agent_tools::{
     Access, AgentTool, Approval, ApprovalPolicy, Invocation, ToolEnvironment, Unattended,
@@ -62,6 +63,21 @@ fn with_developer_mode_off_no_draft_tool_is_offered() {
     let write = tool(&tools, "tsx_write");
     assert_eq!(write.spec().access, Access::Write);
     assert_eq!(write.spec().approval, ApprovalPolicy::PerCall);
+}
+
+#[test]
+fn the_write_tool_logs_partial_and_unstarted_batches_as_they_are() {
+    let (_folder, file) = config(true);
+    let write = tool(&tools_for(&file), "tsx_write");
+    let partial = Ok(json!({"approved": true, "results": [
+        {"index": 0, "success": false, "error": "Synthetic write failure."},
+        {"index": 1, "success": true, "value": {}}
+    ]}));
+    assert_eq!(write.log_outcome(&partial).0, Outcome::Partial);
+    let unstarted = Ok(json!({"approved": true, "results": [
+        {"index": 0, "success": false, "started": false, "error": "Not started."}
+    ]}));
+    assert_eq!(write.log_outcome(&unstarted).0, Outcome::Interrupted);
 }
 
 #[tokio::test]
