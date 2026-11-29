@@ -149,3 +149,5 @@ If you want to build a Space or know what the Framework offers one, read
   `refresh::Refreshing` and the shared detail header.
 - [Legible accent](changes/legible-accent/README.md):
   `contrast::legible`, the accent marks and the bundled theme lint.
+- [Log view virtualisation](changes/log-view-virtualisation/README.md):
+  only the log rows in and near the viewport are built.
