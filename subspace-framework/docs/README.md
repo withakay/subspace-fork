@@ -153,3 +153,5 @@ If you want to build a Space or know what the Framework offers one, read
   only the log rows in and near the viewport are built.
 - [Agent tool-call log](changes/agent-tool-call-log/README.md):
   one bounded `agent.tools` record for each tool call.
+- [Web Space installs from large repositories](changes/web-large-repo-install/README.md):
+  the download cap and the pinned sparse checkout.

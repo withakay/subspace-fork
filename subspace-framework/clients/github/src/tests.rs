@@ -20,6 +20,7 @@ mod copilot_and_assignable;
 mod diffs;
 mod lifecycle;
 mod open_pull_requests;
+mod package_downloads;
 mod package_errors;
 mod package_reads;
 mod repositories;
