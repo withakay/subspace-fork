@@ -18,10 +18,12 @@ const NAVIGATOR_TOKEN: &str = "--nav-w";
 const INSPECTOR_TOKEN: &str = "--inspector-w";
 /// The narrowest a dock is drawn, whatever the window's width.
 const NAVIGATOR_MIN: f32 = 180.;
-const INSPECTOR_MIN: f32 = 260.;
+/// The inspector shows the same detail as the detail panel, so it takes the
+/// panel's limits: at least 320 px and at most 75 % of the window.
+const INSPECTOR_MIN: f32 = panel::MIN_WIDTH;
 /// The share of the window a dock may take at most.
 const NAVIGATOR_MAX_SHARE: f32 = 0.3;
-const INSPECTOR_MAX_SHARE: f32 = 0.4;
+const INSPECTOR_MAX_SHARE: f32 = panel::MAX_WINDOW_SHARE;
 /// A dock never grows past the workspace it sits in.
 const FULL_PARENT_WIDTH: f32 = 1.;
 /// The handle straddles the dock's inner border.
@@ -47,8 +49,8 @@ pub fn navigator_width(token_width: f32, window_width: f32) -> f32 {
     )
 }
 
-/// The inspector's width as drawn: its token, at least 260 px and at most
-/// 40 % of the window, in whole pixels.
+/// The inspector's width as drawn: its token, at least 320 px and at most
+/// 75 % of the window, in whole pixels, as the detail panel ([`panel::clamp_width`]).
 pub fn inspector_width(token_width: f32, window_width: f32) -> f32 {
     held(
         token_width,

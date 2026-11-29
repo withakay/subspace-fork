@@ -91,7 +91,7 @@ fn crew_task_progress_pages_fit_and_work_at_the_minimum_width(cx: &mut TestAppCo
     cx.simulate_resize(size(px(1280.), px(960.)));
     cx.update(|window, cx| {
         let mut density = Density::default();
-        density.set("--inspector-w", 260.);
+        density.set("--inspector-w", 320.);
         cx.set_global(density);
         window.render_frame(cx);
         window.click(ROW, cx);
@@ -153,7 +153,7 @@ fn exercise_progress_page_steps(window: &mut Window, cx: &mut App, first: &str, 
 }
 
 fn reveal_progress_pager(window: &mut Window, cx: &mut App) {
-    // At 260 px a long page can reach below the inspector fold. Reach its
+    // At 320 px a long page can reach below the inspector fold. Reach its
     // controls the same way a reader does, via the existing inspector scroll.
     let next = window.within(PROGRESS_PAGER).find("next").bounds();
     reveal_in_inspector(window, cx, next);
@@ -177,7 +177,7 @@ fn assert_pager_fits(window: &mut Window, value: &str, controls: &[&'static str]
     let body = window.find(BODY).bounds();
     assert_eq!(
         window.find("workspace-inspector-slot").bounds().size.width,
-        px(260.)
+        px(320.)
     );
     let progress = texts(window)
         .into_iter()

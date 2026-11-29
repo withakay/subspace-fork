@@ -277,8 +277,8 @@ mod tests {
         select_run(&board, cx);
         cx.update(|window, _| {
             assert!(window.try_find("actions-inspector-empty").is_none());
-            let title = window.find("workspace-inspector-title");
-            assert_eq!(title.label(), Some("Run 1"));
+            let title = window.find("panel-header-title");
+            assert_eq!(title.label(), Some("Run · app"));
             let status = window.find("actions-inspector-status");
             assert_eq!(status.label(), Some("Success"));
             assert!(window.try_find("actions-inspector-open").is_some());

@@ -41,7 +41,7 @@ pub const MIN_WIDTH: f32 = 320.0;
 const KEY_STEP: f32 = 16.0;
 const KEY_STEP_LARGE: f32 = 64.0;
 /// The share of the window the panel may take at most.
-const MAX_WINDOW_SHARE: f32 = 0.75;
+pub const MAX_WINDOW_SHARE: f32 = 0.75;
 /// The panel never grows past its parent pane.
 const FULL_PARENT_WIDTH: f32 = 1.;
 /// Text size of the service link, one step under the row font.
@@ -116,10 +116,19 @@ pub struct PanelHeader {
 
 pub type StepCallback = Rc<dyn Fn(isize, &mut Window, &mut App)>;
 
-/// Close and previous/next controls for a detail panel.
+/// Close, previous/next, Refresh and extra controls for a detail panel.
 pub struct PanelActions {
     close: Rc<dyn Fn(&mut Window, &mut App)>,
     step: Option<StepCallback>,
+    refresh: Option<PanelRefresh>,
+    extra: Vec<crate::overflow_toolbar::OverflowUnit>,
+}
+
+/// The detail's Refresh: it reads the item again, and its two arrows turn
+/// while `busy`, the only sign of a check (the quiet refresh rule).
+pub struct PanelRefresh {
+    busy: bool,
+    on_refresh: Rc<dyn Fn(&mut Window, &mut App)>,
 }
 
 impl PanelActions {
@@ -130,7 +139,74 @@ impl PanelActions {
         Self {
             close: Rc::new(on_close),
             step: on_step,
+            refresh: None,
+            extra: Vec::new(),
         }
+    }
+
+    /// Adds Refresh after previous and next; it turns while `busy`.
+    pub fn refresh(
+        mut self,
+        busy: bool,
+        on_refresh: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.refresh = Some(PanelRefresh {
+            busy,
+            on_refresh: Rc::new(on_refresh),
+        });
+        self
+    }
+
+    /// An extra header control, such as Copilot, after Open and Add to
+    /// chat. It moves to the overflow menu in a narrow panel.
+    pub fn action(mut self, unit: crate::overflow_toolbar::OverflowUnit) -> Self {
+        self.extra.push(unit);
+        self
+    }
+
+    /// A quiet icon button as an extra header control; [`Self::action`]
+    /// takes any other unit.
+    pub fn button(
+        self,
+        id: &'static str,
+        icon: IconName,
+        label: &'static str,
+        on_click: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.action(toolbar::callback_unit(id, icon, label, Rc::new(on_click)))
+    }
+}
+
+/// The detail header: the kind's glyph and label, then a quiet subtitle,
+/// then previous, next, Refresh, Open, Add to chat, any extra controls and
+/// Close, one strip high. [`frame`] and [`crate::workspace::Inspector`]
+/// both draw it, so every detail view has the same header.
+pub fn header_strip(
+    header: PanelHeader,
+    actions: PanelActions,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    toolbar::render(&Tokens::current(cx), header, actions, window, cx)
+}
+
+/// Whether `text` is an opaque identifier, such as a UUID or a long hex
+/// key, that a header never shows as its subtitle. Menus still copy it.
+pub fn is_opaque_id(text: &str) -> bool {
+    const UUID_LENGTH: usize = 36;
+    const LONG_HEX: usize = 16;
+    let hex_or_dash = text.chars().all(|c| c.is_ascii_hexdigit() || c == '-');
+    let has_digit = text.chars().any(|c| c.is_ascii_digit());
+    hex_or_dash && has_digit && (text.len() == UUID_LENGTH || text.len() >= LONG_HEX)
+}
+
+impl PanelHeader {
+    /// The quiet subtitle: the label, or the ID when it reads as words.
+    pub fn subtitle(&self) -> Option<SharedString> {
+        self.label
+            .clone()
+            .or_else(|| (!is_opaque_id(&self.id)).then(|| self.id.clone()))
+            .filter(|text| !text.is_empty())
     }
 }
 
@@ -309,6 +385,32 @@ mod tests {
         // A narrow window still gets the minimum.
         assert_eq!(clamp_width(600.0, 300.0), 320.0);
         assert_eq!(clamp_width(600.4, 1280.0), 600.0);
+    }
+
+    #[test]
+    fn a_header_never_shows_an_opaque_key_as_its_subtitle() {
+        use super::is_opaque_id;
+        for key in [
+            "ffdd8faa-a720-4101-a20f-63d7ebbb86a3",
+            "0123456789abcdef0123456789abcdef",
+        ] {
+            assert!(is_opaque_id(key), "{key}");
+            let header = PanelHeader {
+                kind: "Finding".into(),
+                id: key.into(),
+                ..Default::default()
+            };
+            assert_eq!(header.subtitle(), None);
+        }
+        for readable in ["api #421", "1234", "example-tools", "deadbeef"] {
+            assert!(!is_opaque_id(readable), "{readable}");
+        }
+        let header = PanelHeader {
+            id: "ffdd8faa-a720-4101-a20f-63d7ebbb86a3".into(),
+            label: Some("rule-42 · load.rs:18".into()),
+            ..Default::default()
+        };
+        assert_eq!(header.subtitle().as_deref(), Some("rule-42 · load.rs:18"));
     }
 
     #[test]

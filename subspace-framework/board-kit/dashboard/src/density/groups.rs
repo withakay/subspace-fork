@@ -69,7 +69,7 @@ pub const GROUPS: &[ControlGroup] = &[
             control(
                 "--inspector-w",
                 "Inspector width",
-                (260., 640., 1.),
+                (320., 1600., 1.),
                 "px",
                 320.,
             ),

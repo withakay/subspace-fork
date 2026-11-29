@@ -159,6 +159,36 @@ controls, including the gap after **Add a Space**.
     header (a board's `detail.collapse-after` changes the threshold); a
     shorter list starts expanded. Fact rows and one-line joins are not
     lists.
+12. **Refresh quietly.** When a list, a detail panel or an inspector is
+    checked again (a background update, Reload, or a selected item's
+    details read again), what is on show stays on show. Replace it and
+    redraw only when the new answer has loaded and differs: hold loaded
+    content in `refresh::Refreshing<T>`, or put it in place with
+    `refresh::set_if_changed`; `ListState::set_groups` and
+    `ListState::set_status` return whether anything changed, and a board
+    calls `cx.notify()` only then. A refresh never clears the content and
+    never shows a skeleton, a "Loading…" line or a spinner in the content;
+    only the first load does. It keeps the scroll position, the selection,
+    the focus and what is folded or expanded. While any check runs,
+    `Dashboard::busy` is true, so the toolbar's Reload button spins, or
+    the app's toolbar mark moves where the app shows activity there; that
+    is the only sign of a check. A failed refresh keeps the content and
+    says so quietly, in the status bar or a small note, never in its place.
+13. **One detail header.** Every detail panel and every inspector that
+    shows a list's selection uses the shared detail header
+    (`panel::header_strip`, drawn by `panel::frame` and by
+    `Inspector::detail_header`). It reads as the kind's glyph and label,
+    then a quiet subtitle that a person can read, such as "Workflow ·
+    repo" or "rule · file:line", never a bare UUID or other opaque key
+    (`PanelHeader::subtitle` drops one; copy it from the panel's menu or a
+    property). Then, at the trailing edge: previous ↑ and next ↓ through the
+    visible rows, stopping at the ends, Refresh (two arrows that turn while
+    `Dashboard::busy`), Open externally ↗, Add to chat, the Space's extra
+    controls (`PanelActions::button`), and Close ×. In a narrow panel they
+    move into the overflow menu; Close stays. Build the controls with
+    `list::detail_actions`, and say what Refresh reads with
+    `ListDashboard::refresh_detail`. The inspector resizes as the detail
+    panel does: at least 320 px and at most 75 % of the window.
 
 ### Inspector tabs
 
@@ -569,6 +599,13 @@ A reviewer ticks:
 - [ ] Account, connection, counts and sync time are in the status bar.
 - [ ] There is no large Space heading or line of context.
 - [ ] Only shared components and theme tokens are used.
+- [ ] A refresh with no new data redraws nothing; one with new data swaps
+      it in place, with no blank, skeleton or spinner in the content and no
+      jump in scroll, selection or expanded state. Only the Reload button
+      spins while a check runs, and a failed refresh keeps the content.
+- [ ] A detail panel or inspector uses the shared detail header: kind and
+      a readable subtitle (no bare UUID), previous and next, Refresh, Open
+      ↗ and Close, and it resizes as the other detail views do.
 - [ ] Selection shows through the row's fill or the tab's surface, with no
       leading bar or accent edge.
 - [ ] The Space's name in the navigator takes the accent, and section

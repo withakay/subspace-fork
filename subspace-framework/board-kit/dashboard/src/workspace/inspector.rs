@@ -14,6 +14,7 @@ use subspace_lucide::IconName;
 
 use super::{header, strip_height, text_edge};
 use crate::action::{Intent, icon_button};
+use crate::panel::{self, PanelActions, PanelHeader};
 use crate::tokens::Tokens;
 use crate::typography::heading_font;
 
@@ -42,6 +43,7 @@ pub struct Inspector {
     footer: Option<AnyElement>,
     scroll: Option<ScrollHandle>,
     tabs: Option<InspectorTabs>,
+    detail: Option<(PanelHeader, PanelActions)>,
 }
 
 // qual:allow(dry, boilerplate) reason: "The dock's header controls, footer and scroll handle are independent options on a GPUI element; a fluent builder keeps call sites readable."
@@ -57,6 +59,7 @@ impl Inspector {
             footer: None,
             scroll: None,
             tabs: None,
+            detail: None,
         }
     }
 
@@ -115,6 +118,15 @@ impl Inspector {
         self
     }
 
+    /// The shared detail header ([`panel::header_strip`]) in place of the
+    /// title, header actions and Close: the kind and a quiet subtitle, then
+    /// previous, next, Refresh, Open and Close, as the detail panel has.
+    // qual:api - a Space's inspector shows the selection with it.
+    pub fn detail_header(mut self, header: PanelHeader, actions: PanelActions) -> Self {
+        self.detail = Some((header, actions));
+        self
+    }
+
     /// Lets the owner keep and restore the body's scroll position.
     pub fn track_scroll(mut self, scroll: &ScrollHandle) -> Self {
         self.scroll = Some(scroll.clone());
@@ -142,11 +154,18 @@ impl RenderOnce for Inspector {
             )
             .on_click(move |event, window, cx| on_close(event, window, cx))
         });
-        let height = strip_height(window, cx);
-        let head = header::strip("workspace-inspector-header", tokens.line, height, &tokens)
-            .child(title)
-            .children(self.actions)
-            .children(close);
+        let head = match self.detail {
+            Some((header, actions)) => panel::header_strip(header, actions, window, cx),
+            None => {
+                let height = strip_height(window, cx);
+                header::strip("workspace-inspector-header", tokens.line, height, &tokens)
+                    .child(title)
+                    .children(self.actions)
+                    .children(close)
+                    .test_support()
+                    .into_any_element()
+            }
+        };
         let body = v_flex()
             .id("workspace-inspector-body")
             .test_support()
@@ -172,7 +191,7 @@ impl RenderOnce for Inspector {
             .bg(tokens.surface)
             .border_l_1()
             .border_color(tokens.line)
-            .child(head.test_support())
+            .child(head)
             .child(body)
             .children(self.footer.map(|footer| foot(footer, &tokens)))
     }

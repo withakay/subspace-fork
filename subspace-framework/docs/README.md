@@ -145,3 +145,5 @@ If you want to build a Space or know what the Framework offers one, read
   `core::copilot_task_queue` and the Copilot Agents Queue view.
 - [GPU content in a Space](changes/gpu-view/README.md):
   `gpu_view::GpuView` behind the `gpu-view` feature.
+- [Quiet refresh and one detail header](changes/quiet-refresh-detail-header/README.md):
+  `refresh::Refreshing` and the shared detail header.

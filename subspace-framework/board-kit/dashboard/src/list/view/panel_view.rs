@@ -180,6 +180,47 @@ fn close_callback<D: ListDashboard>(
     }
 }
 
+/// The header controls of an inspector that shows the selected row's
+/// detail ([`crate::workspace::Inspector::detail_header`]): previous and
+/// next through the visible rows, past group headers and stopping at the
+/// ends, Refresh, which turns while [`Dashboard::busy`] and calls
+/// [`ListDashboard::refresh_detail`], and Close, which calls `on_close`.
+///
+/// [`Dashboard::busy`]: crate::Dashboard::busy
+// qual:api - a Space builds its detail header's controls with it.
+pub fn detail_actions<D: ListDashboard>(
+    board: &D,
+    key: SharedString,
+    on_close: impl Fn(&mut Window, &mut App) + 'static,
+    cx: &mut Context<D>,
+) -> PanelActions {
+    let entity = cx.entity().downgrade();
+    let stepper = entity.clone();
+    let step: panel::StepCallback = Rc::new(move |step, _, cx| {
+        _ = stepper.update(cx, |this: &mut D, cx| {
+            update(this, cx, |list| {
+                list.step_item(step);
+            });
+        });
+    });
+    PanelActions::new(on_close, Some(step)).refresh(board.busy(cx), move |window, cx| {
+        _ = entity.update(cx, |this: &mut D, cx| this.refresh_detail(&key, window, cx));
+    })
+}
+
+/// A callback that runs `action` on the board, such as the board's own
+/// close for [`detail_actions`]. It does nothing once the board is gone.
+// qual:api - a Space passes its inspector's close to `detail_actions` with it.
+pub fn board_callback<D: 'static>(
+    cx: &Context<D>,
+    action: fn(&mut D, &mut Context<D>),
+) -> impl Fn(&mut Window, &mut App) + 'static {
+    let entity = cx.entity().downgrade();
+    move |_: &mut Window, cx: &mut App| {
+        _ = entity.update(cx, |this: &mut D, cx| action(this, cx));
+    }
+}
+
 pub(crate) fn detail_panel<D: ListDashboard>(
     board: &D,
     row: &Row,
@@ -227,11 +268,11 @@ pub(crate) fn detail_panel<D: ListDashboard>(
         label: board.panel_header_label(&row.key),
         link: detail.link,
     };
-    Some(panel::frame(
-        header,
-        body,
-        PanelActions::new(close, Some(step)),
-        window,
-        cx,
-    ))
+    let entity = cx.entity().downgrade();
+    let key = row.key.clone();
+    let actions =
+        PanelActions::new(close, Some(step)).refresh(board.busy(cx), move |window, cx| {
+            _ = entity.update(cx, |this: &mut D, cx| this.refresh_detail(&key, window, cx));
+        });
+    Some(panel::frame(header, body, actions, window, cx))
 }

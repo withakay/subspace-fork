@@ -11,6 +11,8 @@ use subspace_framework::client_github::{
     actions::{Definition, Job, match_job_dependencies},
 };
 
+use subspace_framework::dashboard::{Dashboard, refresh};
+
 use crate::panel::{LogState, RunDetail, same_run};
 use crate::{Actions, graph::GraphJob, model::RunTarget};
 
@@ -220,15 +222,17 @@ impl Actions {
         if self.reading == Some(request) {
             self.reading = None;
         }
+        let mut changed = false;
         if generation == self.generation {
             if let Some(open) = self.open.as_mut()
                 && open.detail.request == request
             {
-                finish(&mut open.detail, &result);
+                changed |= finish(&mut open.detail, &result);
             }
             if self.detail.request == request {
-                finish(&mut self.detail, &result);
-                if let Ok(loaded) = result {
+                let shown = finish(&mut self.detail, &result);
+                changed |= shown;
+                if let (true, Ok(loaded)) = (shown, result) {
                     self.graph.update(cx, |graph, cx| {
                         graph.set_jobs(loaded.jobs, loaded.edges, loaded.reason, cx)
                     });
@@ -236,20 +240,25 @@ impl Actions {
             }
         }
         self.start_detail_read(cx);
-        cx.notify();
+        // The quiet refresh rule: redraw for a change, or to stop Reload.
+        if changed || !Dashboard::busy(self, cx) {
+            cx.notify();
+        }
     }
 }
 
 /// Puts a finished read into one copy of a run's detail: the selection's,
 /// or the opened tab's. The log is left as it is.
-fn finish(detail: &mut RunDetail, result: &Result<Loaded, String>) {
+/// Whether the jobs or the error changed.
+fn finish(detail: &mut RunDetail, result: &Result<Loaded, String>) -> bool {
     detail.loading = false;
     match result {
         Ok(loaded) => {
-            detail.jobs = loaded.jobs.clone();
-            detail.error = None;
+            detail.loaded = true;
+            let cleared = detail.error.take().is_some();
+            refresh::set_if_changed(&mut detail.jobs, loaded.jobs.clone()) || cleared
         }
-        Err(error) => detail.error = Some(error.clone()),
+        Err(error) => refresh::set_if_changed(&mut detail.error, Some(error.clone())),
     }
 }
 

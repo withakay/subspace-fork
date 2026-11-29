@@ -291,9 +291,18 @@ impl ListState {
     }
 
     /// Replace the groups. The selection stays when its key is still shown.
+    /// Whether they differed: equal groups are kept, so an unchanged refresh
+    /// need not redraw (the quiet refresh rule, [`crate::refresh`]).
     // qual:api
-    pub fn set_groups(&mut self, groups: Vec<Group>) {
-        self.groups = groups;
+    pub fn set_groups(&mut self, groups: Vec<Group>) -> bool {
+        if !crate::refresh::set_if_changed(&mut self.groups, groups) {
+            return false;
+        }
+        self.drop_hidden_selection();
+        true
+    }
+
+    fn drop_hidden_selection(&mut self) {
         if self
             .selected
             .as_ref()
@@ -310,9 +319,8 @@ impl ListState {
     }
 
     // qual:api
-    // qual:allow(dry, boilerplate) reason: "This setter is the public write boundary for private load state; exposing the field would make its representation part of the API."
-    pub fn set_status(&mut self, status: LoadStatus) {
-        self.status = status;
+    pub fn set_status(&mut self, status: LoadStatus) -> bool {
+        crate::refresh::set_if_changed(&mut self.status, status)
     }
 
     #[cfg(test)]
@@ -417,6 +425,15 @@ impl ListState {
     /// The panel's previous and next: move to the next visible row, skipping
     /// group headers, and keep the panel open. Returns the new row's key.
     pub fn step_row(&mut self, step: isize) -> Option<SharedString> {
+        let key = self.step_item(step)?;
+        self.detail_open = true;
+        Some(key)
+    }
+
+    /// Selects the row `step` rows away in the visible order, past group
+    /// headers, without opening the panel: an inspector's previous and
+    /// next. Stops at either end, where it returns the same row.
+    pub fn step_item(&mut self, step: isize) -> Option<SharedString> {
         let rows: Vec<SharedString> = self
             .visible_keys()
             .into_iter()
@@ -431,7 +448,6 @@ impl ListState {
             .min(rows.len().saturating_sub(1));
         let key = rows.get(next)?.clone();
         self.selected = Some(key.clone());
-        self.detail_open = true;
         self.scroll_to_selected();
         Some(key)
     }
@@ -601,6 +617,13 @@ pub trait ListDashboard: Dashboard {
 
     /// The selection moved to `selected` (keys, clicks, the panel's steps,
     /// a search result). Changes made through [`update`] call this.
+    /// The detail panel's Refresh: read the open item again. The default
+    /// reloads the board. Refresh turns while [`Dashboard::busy`] is true, so
+    /// a board that reads the item itself counts that read in `busy`.
+    fn refresh_detail(&mut self, _key: &SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        self.reload(window, cx);
+    }
+
     fn on_selection_changed(&mut self, _selected: Option<SharedString>, _cx: &mut Context<Self>) {}
 
     /// Row `key`'s details opened, or the open panel moved to row `key`:
@@ -764,7 +787,7 @@ mod menu;
 mod view;
 
 pub(crate) use menu::line_menu;
-pub use view::{header, render, render_body, render_under};
+pub use view::{board_callback, detail_actions, header, render, render_body, render_under};
 
 #[cfg(test)]
 #[path = "list/header_tests.rs"]
@@ -906,6 +929,30 @@ mod tests {
         assert_eq!(list.open_row().map(|r| r.key.as_ref()), Some("c"));
         assert_eq!(list.step_row(1).as_deref(), Some("c"), "stops at the end");
         assert_eq!(list.step_row(-2).as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn inspector_steps_skip_group_headers_without_opening_a_panel() {
+        let mut list = state();
+        list.select("b".into());
+        assert_eq!(list.step_item(1).as_deref(), Some("c"));
+        assert!(list.open_row().is_none(), "an inspector step opens nothing");
+        assert_eq!(list.step_item(1).as_deref(), Some("c"), "stops at the end");
+        assert_eq!(
+            list.step_item(-5).as_deref(),
+            Some("a"),
+            "stops at the start"
+        );
+    }
+
+    #[test]
+    fn an_unchanged_answer_reports_no_change() {
+        let mut list = state();
+        let groups = list.groups().to_vec();
+        assert!(!list.set_groups(groups.clone()));
+        assert!(!list.set_status(super::LoadStatus::Ready));
+        assert!(list.set_status(super::LoadStatus::Loading));
+        assert!(list.set_groups(groups[..1].to_vec()));
     }
 
     #[test]

@@ -78,11 +78,7 @@ impl Dashboard for CopilotAgents {
                     .with_work_account(prefs::get(cx, GITHUB_ACCOUNT_KEY)),
             )
         });
-        let filters = Filters {
-            kind: prefs::get(cx, KIND_KEY).and_then(|id| Kind::from_id(&id)),
-            group: prefs::get(cx, GROUP_KEY).and_then(|id| StateGroup::from_id(&id)),
-            repo: prefs::get(cx, REPO_KEY).filter(|repo| !repo.is_empty()),
-        };
+        let filters = stored_filters(cx);
         let (navigator_open, inspector_open) = shell::stored_docks(cx);
         let client_for_queue = client.clone();
         Self {
@@ -98,6 +94,7 @@ impl Dashboard for CopilotAgents {
             counts: Counts::default(),
             filters,
             detail: None,
+            reading_detail: false,
             detail_key: None,
             detail_error: None,
             detail_request: Default::default(),
@@ -187,7 +184,7 @@ impl Dashboard for CopilotAgents {
     }
 
     fn busy(&self, _cx: &App) -> bool {
-        self.loading
+        self.loading || self.reading_detail
     }
 
     /// The opened row while its tab shows, else the selected row.
@@ -237,11 +234,23 @@ impl Dashboard for CopilotAgents {
     }
 
     fn reload(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        self.loaded_at = None;
+        // The quiet refresh rule: the list on show stays until the answer.
         self.known.clear();
         cx.emit(DashboardEvent::Chat(
             subspace_framework::dashboard::ChatRequest::ListSessions,
         ));
         self.load_all(cx);
+        if let Some(key) = self.detail_key.clone() {
+            self.load_detail(&key, cx);
+        }
+    }
+}
+
+/// The view, state group and repository filters saved from the last run.
+fn stored_filters(cx: &App) -> Filters {
+    Filters {
+        kind: prefs::get(cx, KIND_KEY).and_then(|id| Kind::from_id(&id)),
+        group: prefs::get(cx, GROUP_KEY).and_then(|id| StateGroup::from_id(&id)),
+        repo: prefs::get(cx, REPO_KEY).filter(|repo| !repo.is_empty()),
     }
 }

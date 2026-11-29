@@ -1,4 +1,5 @@
-//! Shared preferences and timing for automatic board reads, not manual refresh.
+//! Shared preferences and timing for automatic board reads, not manual
+//! refresh, and the quiet refresh rule ([`Refreshing`], [`set_if_changed`]).
 
 use std::time::Duration;
 
@@ -93,10 +94,182 @@ impl Schedule {
     }
 }
 
+/// What a check did to the content on show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Landed {
+    /// The answer equals what is shown: keep it, redraw nothing.
+    Unchanged,
+    /// New content: replace it and redraw once.
+    Changed,
+    /// The check failed. What was shown stays; say why quietly.
+    Failed,
+}
+
+impl Landed {
+    /// Whether the owner should redraw.
+    pub fn changed(self) -> bool {
+        self != Self::Unchanged
+    }
+}
+
+/// Content that stays on show while it is checked again: the quiet refresh
+/// rule. A refresh never clears the content or shows a skeleton; only the
+/// first load does ([`Refreshing::is_first_load`]). An answer replaces the
+/// content only when it differs, so an unchanged refresh redraws nothing. A
+/// failed check keeps the content and keeps the error for a quiet note. The
+/// owner reports [`Refreshing::is_checking`] from `Dashboard::busy`, so the
+/// shell's Reload button spins while a check runs.
+#[derive(Debug, Clone, PartialEq)]
+// qual:allow(srp, god_struct) reason: "The content, the running check and the last error are one refresh state; every change sets them together."
+pub struct Refreshing<T> {
+    shown: Option<T>,
+    checking: bool,
+    error: Option<gpui_kit::SharedString>,
+}
+
+// qual:allow(dry, boilerplate) reason: "A derived Default would require T: Default, which content types need not have."
+impl<T> Default for Refreshing<T> {
+    fn default() -> Self {
+        Self {
+            shown: None,
+            checking: false,
+            error: None,
+        }
+    }
+}
+
+impl<T> Refreshing<T> {
+    /// Content that is already loaded, such as from a cache.
+    pub fn loaded(content: T) -> Self {
+        Self {
+            shown: Some(content),
+            ..Self::default()
+        }
+    }
+
+    /// The content on show, if any has loaded.
+    pub fn shown(&self) -> Option<&T> {
+        self.shown.as_ref()
+    }
+
+    /// A check is running: the Reload button spins.
+    // qual:api - a Space reports it from Dashboard::busy.
+    pub fn is_checking(&self) -> bool {
+        self.checking
+    }
+
+    /// Nothing has loaded yet and a load runs: the one time to show a
+    /// skeleton or loading state.
+    // qual:api - a Space shows its first-load state from it.
+    pub fn is_first_load(&self) -> bool {
+        self.checking && self.shown.is_none()
+    }
+
+    /// Why the last check failed, until one succeeds. With content on show,
+    /// say it quietly (the status bar or a small note), never in its place.
+    pub fn error(&self) -> Option<&gpui_kit::SharedString> {
+        self.error.as_ref()
+    }
+
+    /// A check starts. Whether that changed anything to redraw (the Reload
+    /// button), false when one was already running.
+    pub fn begin(&mut self) -> bool {
+        !std::mem::replace(&mut self.checking, true)
+    }
+
+    /// The check failed: the content stays.
+    pub fn fail(&mut self, error: impl Into<gpui_kit::SharedString>) -> Landed {
+        self.checking = false;
+        self.error = Some(error.into());
+        Landed::Failed
+    }
+
+    /// Clears the content, as when its subject changes (another account or
+    /// project); the next load is a first load again.
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+}
+
+impl<T: PartialEq> Refreshing<T> {
+    /// The check's answer: it replaces the content only when it differs.
+    /// The owner redraws when the result [`Landed::changed`], or when the
+    /// check's end must stop the Reload button.
+    // qual:api - a Space lands each answer with it.
+    pub fn land(&mut self, content: T) -> Landed {
+        self.checking = false;
+        let cleared = self.error.take().is_some();
+        if set_if_changed(&mut self.shown, Some(content)) || cleared {
+            Landed::Changed
+        } else {
+            Landed::Unchanged
+        }
+    }
+}
+
+/// Puts `value` in `slot` only when it differs; whether it did. Use it for
+/// loaded models so an unchanged refresh neither replaces nor redraws.
+pub fn set_if_changed<T: PartialEq>(slot: &mut T, value: T) -> bool {
+    if *slot == value {
+        return false;
+    }
+    *slot = value;
+    true
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Preferences, Schedule};
+    use super::{Landed, Preferences, Refreshing, Schedule, set_if_changed};
     use std::time::Duration;
+
+    #[test]
+    fn only_the_first_load_shows_a_loading_state() {
+        let mut data = Refreshing::<u32>::default();
+        assert!(!data.is_first_load());
+        assert!(data.begin());
+        assert!(data.is_first_load() && data.is_checking());
+        assert_eq!(data.land(1), Landed::Changed);
+        assert!(data.begin());
+        assert!(!data.is_first_load(), "a refresh keeps the content");
+        assert_eq!(data.shown(), Some(&1));
+        assert!(!data.begin(), "already checking");
+    }
+
+    #[test]
+    fn an_unchanged_answer_keeps_the_content_and_redraws_nothing() {
+        let mut data = Refreshing::loaded(vec![1, 2]);
+        data.begin();
+        assert_eq!(data.land(vec![1, 2]), Landed::Unchanged);
+        assert!(!Landed::Unchanged.changed());
+        assert!(!data.is_checking());
+        data.begin();
+        assert_eq!(data.land(vec![1, 3]), Landed::Changed);
+        assert_eq!(data.shown(), Some(&vec![1, 3]));
+    }
+
+    #[test]
+    fn a_failed_check_keeps_the_content_until_one_succeeds() {
+        let mut data = Refreshing::loaded("old");
+        data.begin();
+        assert_eq!(data.fail("Offline"), Landed::Failed);
+        assert!(Landed::Failed.changed());
+        assert_eq!(data.shown(), Some(&"old"));
+        assert_eq!(data.error().map(|error| error.as_ref()), Some("Offline"));
+        data.begin();
+        assert_eq!(data.land("old"), Landed::Changed, "the note goes away");
+        assert_eq!(data.error(), None);
+        data.reset();
+        assert_eq!(data.shown(), None);
+    }
+
+    #[test]
+    fn set_if_changed_reports_a_change_once() {
+        let mut slot = 1;
+        assert!(!set_if_changed(&mut slot, 1));
+        assert!(set_if_changed(&mut slot, 2));
+        assert!(!set_if_changed(&mut slot, 2));
+        assert_eq!(slot, 2);
+    }
 
     #[test]
     fn disabled_updates_do_not_advance_the_deadline_and_reenable_without_restart() {

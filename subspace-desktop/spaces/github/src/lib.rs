@@ -231,18 +231,25 @@ impl Account {
         section: &'static str,
         mut response: subspace_framework::client_github::model::SectionResponse,
         started: Instant,
-    ) {
+    ) -> bool {
         model::preserve_written_state(&mut response.items, &self.state_writes, started);
-        self.sections.insert(
-            section,
-            SectionData {
-                total: response.total,
-                items: response.items,
-                at: model::now_millis(),
-            },
-        );
         self.status.insert(section, SectionStatus::Idle);
         self.unconfirmed.remove(section);
+        let at = model::now_millis();
+        if let Some(old) = self.sections.get_mut(section)
+            && old.total == response.total
+            && old.items == response.items
+        {
+            old.at = at;
+            return false;
+        }
+        let fresh = SectionData {
+            total: response.total,
+            items: response.items,
+            at,
+        };
+        self.sections.insert(section, fresh);
+        true
     }
 
     /// Keeps showing every section but stops it answering other Spaces
@@ -263,7 +270,8 @@ impl Account {
         true
     }
 
-    fn apply_read_detail(&mut self, mut detail: GhItemDetail, started: Instant) {
+    /// Whether the detail differs from the one shown.
+    fn apply_read_detail(&mut self, mut detail: GhItemDetail, started: Instant) -> bool {
         model::preserve_written_state(
             std::slice::from_mut(&mut detail.item),
             &self.state_writes,
@@ -272,7 +280,9 @@ impl Account {
         self.detail_errors.remove(&detail.item.key);
         self.unconfirmed_details.remove(&detail.item.key);
         patch_sections(&mut self.sections, &detail.item);
+        let changed = self.details.get(&detail.item.key) != Some(&detail);
         self.details.insert(detail.item.key.clone(), detail);
+        changed
     }
 
     fn apply_written_state(&mut self, item: &GhItem, fresh: Option<GhItemDetail>) {
@@ -351,6 +361,8 @@ pub struct Github {
     diff: Option<(Entity<DiffView>, Subscription)>,
     now: i64,
     _detail_task: Option<Task<()>>,
+    /// A pull request's detail is being read: Reload turns.
+    reading_detail: bool,
     _search_selection: Option<Task<()>>,
     search_scope: Option<subspace_framework::dashboard::full_text::Scope>,
     retained_watch: Option<Task<()>>,
@@ -453,18 +465,25 @@ impl Github {
     // ---- Rows, search and stored choices ---------------------------------------------
 
     fn rebuild(&mut self, cx: &mut Context<Self>) {
+        self.rebuild_lists();
+        cx.notify();
+    }
+
+    /// Rows, status and search from the loaded data; whether the list changed.
+    fn rebuild_lists(&mut self) -> bool {
         self.now = model::now_seconds();
         let account = self.account.clone().unwrap_or_default();
         let groups = rows::groups(self.section_items(), &account, self.now);
         let mut groups = repo_filter::apply(groups, self.repo_filter.as_deref());
         search_index::append_retained(self, &mut groups);
         navigation::append(self, &mut groups);
-        self.list.set_groups(groups);
+        let mut changed = self.list.set_groups(groups);
         // Stored folds apply to the repositories now shown.
         for group in self.list.groups().to_vec() {
             let want = self.collapsed.iter().any(|key| key == group.key.as_ref());
             if self.list.is_folded(&group.key) != want {
                 self.list.toggle(&group.key);
+                changed = true;
             }
         }
         let status = self
@@ -492,7 +511,7 @@ impl Github {
             (_, _, false) if self.accounts_error.is_none() => LoadStatus::Loading,
             _ => LoadStatus::Ready,
         };
-        self.list.set_status(list_status);
+        changed |= self.list.set_status(list_status);
         let items: Vec<(subspace_framework::dashboard::SearchDoc, Row)> = self
             .account_data()
             .map(|data| {
@@ -503,7 +522,7 @@ impl Github {
             })
             .unwrap_or_default();
         self.search = Rc::new(ItemSearch::new(items));
-        cx.notify();
+        changed
     }
 
     /// Keeps `github.collapsed` in step with the folds the list shows.
@@ -682,21 +701,26 @@ impl Github {
                 }
                 let account = this.data.entry(account_key).or_default();
                 let loaded = result.is_ok();
-                match result {
+                let stored = match result {
                     Ok(response) => account.apply_section(section, response, started),
                     Err(error) => {
                         account
                             .status
                             .insert(section, SectionStatus::Failed(error_text(&error)));
+                        true
                     }
-                }
+                };
                 account.reloading_sections &= account.loading();
                 if loaded {
                     this.save_cache(cx);
                     references::section_landed(this, &login, (section, tick), since, cx);
                 }
                 search_index::start_prefetch(this, cx);
-                this.rebuild(cx);
+                // The quiet refresh rule: redraw for a change, or to stop Reload.
+                let listed = this.rebuild_lists();
+                if stored || listed || !Dashboard::busy(this, cx) {
+                    cx.notify();
+                }
             });
         })
         .detach();
@@ -1628,6 +1652,7 @@ impl Dashboard for Github {
             diff: None,
             now: model::now_seconds(),
             _detail_task: None,
+            reading_detail: false,
             _search_selection: None,
             search_scope: None,
             retained_watch: None,
@@ -1742,12 +1767,13 @@ impl Dashboard for Github {
     }
 
     fn busy(&self, _cx: &App) -> bool {
-        self.account_data().is_some_and(|account| {
-            account
-                .status
-                .values()
-                .any(|status| *status == SectionStatus::Loading)
-        })
+        self.reading_detail
+            || self.account_data().is_some_and(|account| {
+                account
+                    .status
+                    .values()
+                    .any(|status| *status == SectionStatus::Loading)
+            })
     }
 
     fn subject(&self, cx: &App) -> Option<Row> {

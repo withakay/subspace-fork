@@ -56,7 +56,9 @@ use subspace_framework::core::task_state::PollBackoff;
 use subspace_framework::dashboard::list::{ListState, LoadStatus, Row};
 use subspace_framework::dashboard::menu::Menu;
 use subspace_framework::dashboard::overflow_toolbar::OverflowToolbar;
-use subspace_framework::dashboard::{DashboardEvent, ItemSearch, SearchDoc, chat_sessions};
+use subspace_framework::dashboard::{
+    DashboardEvent, ItemSearch, SearchDoc, chat_sessions, refresh,
+};
 
 use crate::filters::{Counts, Filters};
 use crate::keys::Picking;
@@ -83,6 +85,8 @@ pub struct CopilotAgents {
     /// opened tab shows, and which request they came from, so a slow answer
     /// for a row the user already left is dropped.
     detail: Option<TaskDetail>,
+    /// The task's detail is being read: Reload turns.
+    reading_detail: bool,
     detail_key: Option<String>,
     detail_error: Option<String>,
     detail_request: KeyedRequest<String>,
@@ -142,17 +146,21 @@ impl CopilotAgents {
 
     /// Merges the cloud tasks, the saved references and the chat sessions,
     /// sorts them, and gives the filtered result to the list.
-    fn rebuild(&mut self, cx: &App) {
+    /// Rows, counts, search and the list from the loaded tasks; whether any
+    /// of them changed (the quiet refresh rule).
+    fn rebuild(&mut self, cx: &App) -> bool {
         let mut merged = merge::cloud_rows(&self.tasks, &self.saved, &self.known);
         merged.extend(merge::local_rows(&chat_sessions::sessions(cx)));
         merge::sort_rows(&mut merged);
-        self.counts = filters::counts(&merged);
-        self.all_rows = merged;
+        let counted = refresh::set_if_changed(&mut self.counts, filters::counts(&merged));
+        let merged_changed = refresh::set_if_changed(&mut self.all_rows, merged);
         self.rows = filters::filter_rows(self.all_rows.clone(), &self.filters);
-        self.refresh_search();
+        if merged_changed {
+            self.refresh_search();
+        }
         let status = self.load_status();
-        self.list.set_groups(rows::groups(&self.rows, Utc::now()));
-        self.list.set_status(status);
+        let listed = self.list.set_groups(rows::groups(&self.rows, Utc::now()));
+        listed | self.list.set_status(status) | counted | merged_changed
     }
 
     fn load_status(&self) -> LoadStatus {

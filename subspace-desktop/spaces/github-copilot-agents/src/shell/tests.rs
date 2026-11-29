@@ -36,6 +36,7 @@ pub(crate) fn board(_: &mut Window, cx: &mut Context<CopilotAgents>) -> CopilotA
         counts: Counts::default(),
         filters: Filters::default(),
         detail: None,
+        reading_detail: false,
         detail_key: None,
         detail_error: None,
         detail_request: Default::default(),
@@ -138,9 +139,9 @@ fn a_click_selects_a_row_and_the_inspector_shows_it_without_opening_it(cx: &mut 
     assert!(drawn(cx, "github-copilot-agents-peek-head"));
     assert!(drawn(cx, OPEN_ID), "the inspector offers Open");
     assert!(!drawn(cx, ITEM_ID));
-    assert!(!drawn(cx, "panel-close"), "the wide detail panel is gone");
+    assert!(!drawn(cx, "detail-panel"), "the wide detail panel is gone");
 
-    cx.update(|window, cx| window.click("workspace-inspector-close", cx));
+    cx.update(|window, cx| window.click("panel-close", cx));
     settle(cx);
     assert!(!drawn(cx, "github-copilot-agents-peek-head"));
     board.read_with(cx, |board, _| {

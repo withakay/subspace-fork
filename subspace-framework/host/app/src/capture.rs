@@ -6,7 +6,7 @@
 //! `wait:<ms>`, `sleep:<ms>`, `action:<name>`, `click:<x>,<y>`, `right-click:<x>,<y>`,
 //! `move:<x>,<y>`, `drag:<x1>,<y1>,<x2>,<y2>`, `scroll:<x>,<y>,<dy>`,
 //! `type:<text>`, `key:<keystrokes>`, `drop:<x>,<y>,<fixture-path>`, `installed:<version>`,
-//! `resize:<width>,<height>` and `shot:<name>` steps, run in order
+//! `resize:<width>,<height>`, `renders:<name>` and `shot:<name>` steps, run in order
 //! before the app quits. Points are window pixels; `move` puts the pointer
 //! there without a click, for hover states; `drag` presses the left button
 //! at the first point, moves to the second in steps and releases it there,
@@ -14,7 +14,9 @@
 //! space-separated keystrokes such as `down tab`; `installed` puts the updater
 //! in the state after an update to `<version>` installed, without installing
 //! anything; `resize` sets the window's content size, for a start with no
-//! saved window bounds. `wait` draws every window each 100 ms; `sleep` waits
+//! saved window bounds. `renders` writes `<name>.renders`, how many times the
+//! shell window rendered since the last `renders` step or the start: with
+//! `sleep`, the redraws the app asked for itself. `wait` draws every window each 100 ms; `sleep` waits
 //! without drawing, so the app's own frames are all that run, as when
 //! measuring idle CPU. Actions dispatch at the app root independently of focus. Each
 //! key step focuses the active Space, then sends its sequence to normal focus;
@@ -99,7 +101,28 @@ enum Step {
     Installed(String),
     Account(String),
     Resize(f32, f32),
+    Renders(String),
     Shot(String),
+}
+
+/// How many times the shell window rendered since the last `renders` step.
+#[derive(Default)]
+struct Renders(u64);
+impl Global for Renders {}
+
+/// Counts one render of the shell window while a capture runs.
+pub(crate) fn rendered(cx: &mut App) {
+    if cx.has_global::<Renders>() {
+        cx.global_mut::<Renders>().0 += 1;
+    }
+}
+
+/// Writes the renders since the last mark to `<dir>/<name>.renders`.
+fn write_renders(name: &str, dir: &Path, cx: &mut App) -> Result<(), String> {
+    let count = std::mem::take(&mut cx.global_mut::<Renders>().0);
+    let path = dir.join(format!("{name}.renders"));
+    std::fs::write(&path, format!("{count}\n"))
+        .map_err(|error| format!("{}: {error}", path.display()))
 }
 
 fn numbers(text: &str) -> Option<Vec<f32>> {
@@ -121,6 +144,7 @@ fn parse_step(step: &str) -> Option<Step> {
             .map(|ms| Step::Sleep(Duration::from_millis(ms))),
         ("action", _) => Some(Step::Action(value.to_owned())),
         ("shot", _) => Some(Step::Shot(value.to_owned())),
+        ("renders", _) => Some(Step::Renders(value.to_owned())),
         ("type", _) => Some(Step::Type(value.to_owned())),
         ("key", _) => Some(Step::Key(value.to_owned())),
         ("installed", _) => Some(Step::Installed(value.to_owned())),
@@ -163,6 +187,7 @@ pub(crate) fn start(cx: &mut App) {
         return;
     };
     issues::start(cx);
+    cx.set_global(Renders::default());
     let text = std::env::var(STEPS_ENV).unwrap_or_else(|_| DEFAULT_STEPS.to_owned());
     let steps = match parse_steps(&text) {
         Ok(steps) => steps,
@@ -215,6 +240,7 @@ async fn run_step(step: &Step, dir: &Path, cx: &mut AsyncApp) -> Result<(), Stri
         Step::Installed(version) => cx.update(|cx| installed(version, cx)),
         Step::Account(state) => cx.update(|cx| crate::account::fixture(state, cx)),
         Step::Resize(width, height) => cx.update(|cx| resize(size(px(*width), px(*height)), cx)),
+        Step::Renders(name) => cx.update(|cx| write_renders(name, dir, cx)),
         Step::Shot(name) => capture_shot(name, dir, cx).await,
     }
 }
@@ -486,7 +512,7 @@ mod tests {
     fn steps_parse_in_order_and_reject_unknown_kinds() {
         assert_eq!(
             parse_steps(
-                "wait:10;sleep:20; action:app::Quit;click:4,5;right-click:6,7;move:8,9;drag:1,2,3,4;drop:5,6,/tmp/fixture.zip;scroll:1,2,-30;type:@gal;key:down tab;installed:1.2.0;resize:1440,900;shot:main;"
+                "wait:10;sleep:20; action:app::Quit;click:4,5;right-click:6,7;move:8,9;drag:1,2,3,4;drop:5,6,/tmp/fixture.zip;scroll:1,2,-30;type:@gal;key:down tab;installed:1.2.0;resize:1440,900;renders:idle;shot:main;"
             )
             .unwrap(),
             vec![
@@ -503,6 +529,7 @@ mod tests {
                 Step::Key("down tab".into()),
                 Step::Installed("1.2.0".into()),
                 Step::Resize(1440., 900.),
+                Step::Renders("idle".into()),
                 Step::Shot("main".into()),
             ]
         );

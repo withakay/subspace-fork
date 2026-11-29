@@ -5,7 +5,7 @@ use gpui_kit::{AppContext as _, Context};
 use std::sync::Arc;
 use subspace_framework::client_github::model::GhItemDetail;
 use subspace_framework::core::http::Error;
-use subspace_framework::dashboard::{full_text, full_text_service};
+use subspace_framework::dashboard::{Dashboard, full_text, full_text_service};
 
 use super::{cache_error, mapping};
 
@@ -48,6 +48,7 @@ pub(crate) fn load(board: &mut Github, request: Request, cx: &mut Context<Github
     let service = full_text_service(cx);
     let previous_scope = board.search_scope.clone();
     let started = std::time::Instant::now();
+    board.reading_detail = true;
     board._detail_task = Some(cx.spawn(async move |this, cx| {
         if request.debounce {
             cx.background_executor().timer(DETAIL_DEBOUNCE).await;
@@ -155,15 +156,16 @@ fn apply(
         .open_row()
         .is_some_and(|row| row.key == request.key);
     let selected = board.list.selected().is_some_and(|key| key == &request.key);
+    board.reading_detail = false;
     let mut canonical = None;
-    match result {
+    let changed = match result {
         Ok((detail, cached)) => {
             board
                 .retained_permits
                 .remove(&(request.login.to_lowercase(), request.key.clone()));
             let account = board.data.entry(request.login.to_lowercase()).or_default();
             let key = detail.item.key.clone();
-            account.apply_read_detail(detail, started);
+            let shown = account.apply_read_detail(detail, started);
             crate::references::detail_landed(board, &request.login, (&request.key, &key), tick);
             board
                 .retained_permits
@@ -175,6 +177,7 @@ fn apply(
                 cache_error(cx);
             }
             crate::references::landed(board, &request.login, request.since, cx);
+            shown
         }
         Err(error) => {
             let access_lost = crate::references::detail_refused(
@@ -184,10 +187,18 @@ fn apply(
                 tick,
                 cx,
             );
-            failure(board, &request.key, error_text(&error), access_lost, cx);
+            failure(board, &request.key, error_text(&error), access_lost)
         }
+    };
+    let listed = board.rebuild_lists();
+    if should_redraw(
+        changed,
+        listed,
+        canonical.is_some(),
+        Dashboard::busy(board, cx),
+    ) {
+        cx.notify();
     }
-    board.rebuild(cx);
     if let Some(key) = canonical {
         if open {
             board.list.reveal(&key);
@@ -197,21 +208,26 @@ fn apply(
     }
 }
 
-fn failure(
-    board: &mut Github,
-    key: &str,
-    message: String,
-    access_lost: bool,
-    cx: &mut Context<Github>,
-) {
-    if let Some(account) = board.account_data_mut() {
-        account.detail_errors.insert(key.into(), message);
-        if access_lost {
-            account.details.remove(key);
-            account.unconfirmed_details.remove(key);
-        } else if let Some(detail) = account.details.get_mut(key) {
-            detail.merge_target = None;
-        }
+/// The quiet refresh rule: redraw only when the detail, the lists or the
+/// selection changed, or when the read's end must stop the Reload button.
+fn should_redraw(detail: bool, lists: bool, selection: bool, busy: bool) -> bool {
+    detail || lists || selection || !busy
+}
+
+/// A failed read; whether it changed what is shown.
+fn failure(board: &mut Github, key: &str, message: String, access_lost: bool) -> bool {
+    let Some(account) = board.account_data_mut() else {
+        return false;
+    };
+    let noted = account.detail_errors.insert(key.into(), message.clone()) != Some(message);
+    if access_lost {
+        account.details.remove(key);
+        account.unconfirmed_details.remove(key);
+        return true;
     }
-    cx.notify();
+    let merge = account
+        .details
+        .get_mut(key)
+        .and_then(|detail| detail.merge_target.take());
+    noted || merge.is_some()
 }

@@ -9,14 +9,14 @@ use gpui_kit::{
     AnyElement, ClickEvent, Context, Div, FontWeight, InteractiveElement as _, IntoElement as _,
     ParentElement as _, SharedString, Styled as _, TestSupportExt as _, div,
 };
-use subspace_framework::dashboard::action::{Intent, action_button, icon_button};
+use subspace_framework::dashboard::action::{Intent, action_button};
+use subspace_framework::dashboard::list::{self, ServiceLink};
+use subspace_framework::dashboard::panel::{PanelActions, PanelHeader};
 use subspace_framework::dashboard::{Tokens, feedback, rich, truncated, workspace};
 use subspace_framework::lucide::IconName;
 
 use crate::CopilotAgents;
-use crate::keys::{
-    CopyLink, OpenInChat, OpenPullRequest, OpenSession, OpenSubject, ShowLog, ToggleMonitor,
-};
+use crate::keys::{CopyLink, OpenInChat, OpenPullRequest, OpenSubject, ShowLog, ToggleMonitor};
 use crate::model::AgentRow;
 use crate::peek::{self, Act, Peek};
 
@@ -25,8 +25,6 @@ const INSPECTOR_ID: &str = "github-copilot-agents-inspector";
 const EMPTY_TITLE: &str = "Task";
 /// The inspector's Open, which opens the selection as a tab.
 pub(crate) const OPEN_ID: &str = "github-copilot-agents-open";
-/// The inspector's GitHub link.
-pub(crate) const GITHUB_ID: &str = "github-copilot-agents-inspector-github";
 
 // qual:allow(coupling, oi) reason: "One file per concern of the Copilot Agents dashboard; this one owns the inspector."
 impl CopilotAgents {
@@ -42,26 +40,37 @@ impl CopilotAgents {
                 .child(note(&tokens));
         };
         let peek = peek::peek(row, self.loaded_detail(&row.key));
-        let mut inspector = workspace::Inspector::new(INSPECTOR_ID, peek.name.clone());
-        if self.item.showing().is_none() {
-            inspector = inspector.action(open_button(&row.key, cx));
-        }
-        if let Some(link) = crate::browser::link(row) {
-            inspector = inspector.action(
-                icon_button(GITHUB_ID, Intent::Quiet, IconName::ExternalLink, link.label).on_click(
-                    cx.listener(|this, _, window, cx| {
-                        this.open_session(&OpenSession, window, cx);
-                    }),
-                ),
-            );
-        }
+        let header = PanelHeader {
+            icon: Some(crate::rows::list_row(row, chrono::Utc::now()).icon),
+            kind: EMPTY_TITLE.into(),
+            id: peek.name.clone().into(),
+            label: None,
+            link: crate::browser::link(row).map(|link| ServiceLink::new("GitHub", link.url)),
+        };
+        let inspector = workspace::Inspector::new(INSPECTOR_ID, peek.name.clone())
+            .detail_header(header, self.detail_controls(row, cx));
         let banner = self.sessions_error(&row.key, "github-copilot-agents-inspector-banner", cx);
-        close(inspector, cx)
+        inspector
             .child(head(&peek, &tokens))
             .child(facts(&peek, cx))
             .children(peek.pull.as_ref().map(|pull| pull_section(pull, cx)))
             .children(banner)
             .footer(self.footer(row, cx))
+    }
+
+    /// Previous, next, Refresh and Close, and Open while the task is not
+    /// open as a tab.
+    fn detail_controls(&self, row: &AgentRow, cx: &mut Context<Self>) -> PanelActions {
+        let entity = cx.entity().downgrade();
+        let on_close = list::board_callback(cx, Self::toggle_inspector);
+        let actions = list::detail_actions(self, row.key.clone().into(), on_close, cx);
+        if self.item.showing().is_some() {
+            return actions;
+        }
+        let key = row.key.clone();
+        actions.button(OPEN_ID, IconName::PanelRight, "Open", move |_, cx| {
+            _ = entity.update(cx, |this, cx| this.open_item(&key, cx));
+        })
     }
 
     /// The row's actions, each one a key and a palette command already.
@@ -98,21 +107,6 @@ fn note(tokens: &Tokens) -> AnyElement {
             peek::NOTHING_SELECTED,
         ))
         .into_any_element()
-}
-
-/// Open: the selection as a tab beside the list, as a double click or
-/// Enter opens it.
-fn open_button(key: &str, cx: &mut Context<CopilotAgents>) -> AnyElement {
-    let key = key.to_owned();
-    action_button(
-        OPEN_ID,
-        Intent::Neutral,
-        Some(IconName::ArrowUpRight),
-        "Open",
-    )
-    .accessibility_label("Open the task as a tab")
-    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_item(&key, cx)))
-    .into_any_element()
 }
 
 /// A status in words beside its glyph, in its tone: the words and the

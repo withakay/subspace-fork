@@ -40,6 +40,26 @@ pub(crate) struct RunDetail {
     pub request: u64,
     /// The log read this copy waits for or last took.
     pub log_request: u64,
+    /// The jobs have loaded for this target at least once: a later read
+    /// keeps them on show (the quiet refresh rule).
+    pub loaded: bool,
+}
+
+impl RunDetail {
+    /// The first read of this target runs: the one time to show loading.
+    pub(crate) fn first_load(&self) -> bool {
+        self.loading && !self.loaded
+    }
+
+    /// Why the jobs did not load, when no jobs show in its place.
+    pub(crate) fn blocking_error(&self) -> Option<&String> {
+        self.error.as_ref().filter(|_| !self.loaded)
+    }
+
+    /// Why a refresh failed while the earlier jobs stay on show.
+    pub(crate) fn refresh_error(&self) -> Option<&String> {
+        self.error.as_ref().filter(|_| self.loaded)
+    }
 }
 
 /// A failed job's log in the opened tab: asked for, shown, or failed.

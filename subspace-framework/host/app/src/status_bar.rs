@@ -2,7 +2,6 @@
 //! the chat engine's mark and state and the main keys on the right, with the
 //! active Space's dock switches at its two ends.
 
-use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::status_bar::StatusBar;
 use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -30,7 +29,6 @@ pub struct StatusFacts {
     pub status: Option<SharedString>,
     /// The docks of the Space on show, whose switches end the bar.
     pub docks: SpaceDocks,
-    pub loading: bool,
     /// The selected chat engine's name, such as `Copilot` or `Codex`.
     pub chat_engine: &'static str,
     /// The selected chat engine's mark.
@@ -88,9 +86,6 @@ pub fn render(facts: StatusFacts, tokens: &Tokens) -> impl IntoElement {
                 .gap_2()
                 .items_center()
                 .children(navigator)
-                .when(facts.loading, |left| {
-                    left.child(Spinner::new().color(tokens.muted))
-                })
                 .children(facts.status),
         )
         .right(chat_status(facts.chat_icon, copilot, colour, tokens));
@@ -265,7 +260,6 @@ mod tests {
         StatusFacts {
             status: None,
             docks: SpaceDocks::NONE,
-            loading: false,
             chat_engine: "Copilot",
             chat_icon: IconName::Bot,
             chat_disabled: false,

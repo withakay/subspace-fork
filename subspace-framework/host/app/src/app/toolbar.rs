@@ -9,7 +9,7 @@ pub(super) mod style;
 #[cfg(test)]
 pub(in crate::app) mod tests;
 use layout::group_fits_beside_tabs;
-use style::{busy_bar, shell_button, sized_button, tab_badge, with_label_menu};
+use style::{shell_button, sized_button, tab_badge, with_label_menu};
 
 use crate::toolbar_labels::ToolbarControl;
 use gpui_kit::TestSupportExt as _;
@@ -45,9 +45,6 @@ const TAB_FONT: f32 = 15.;
 const BAR_GAP: f32 = 10.;
 const BAR_PAD_RIGHT: f32 = 8.;
 const GALLERY_TAB_OPACITY: f32 = 0.5;
-/// The busy underline sits one pixel below the toolbar's bottom border.
-const BUSY_BAR_OFFSET: f32 = -1.;
-const BUSY_BAR_HEIGHT: f32 = 2.;
 /// A tab's width guess before GPUI reports its real measured size.
 const TAB_WIDTH_GUESS: f32 = 110.;
 /// Retain enough first-row space to open the dashboard overflow menu.
@@ -407,9 +404,8 @@ impl SubspaceApp {
         let first_row = self.first_row(tokens, children, window, cx);
         let inset = crate::assets::toolbar_logo_size(cx) + px(BAR_GAP);
         let below_group = below_group.map(|group| below_row(group, inset));
-        let busy_element = busy.then(|| busy_bar(tokens).into_any_element());
         let bar = super::titlebar::draggable(v_flex().id("app-toolbar"));
-        toolbar_view(bar, tokens, first_row, below_group, busy_element)
+        toolbar_view(bar, tokens, first_row, below_group)
     }
 }
 
@@ -455,7 +451,6 @@ fn toolbar_view(
     tokens: &Tokens,
     first_row: AnyElement,
     below_group: Option<AnyElement>,
-    busy_element: Option<AnyElement>,
 ) -> impl IntoElement {
     bar.test_support()
         .relative()
@@ -470,7 +465,6 @@ fn toolbar_view(
         .text_size(tokens.row_font)
         .child(first_row)
         .children(below_group)
-        .children(busy_element)
 }
 
 /// The board group's row below the tabs, indented under the first row's logo.

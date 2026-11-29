@@ -712,7 +712,9 @@ pub trait Dashboard: Render + Focusable + EventEmitter<DashboardEvent> {
         None
     }
 
-    /// True while the dashboard loads: the reload button shows it.
+    /// True while any check runs, background or manual, including a
+    /// selected item's details: the Reload button spins, the only sign of a
+    /// check (the quiet refresh rule, [`refresh::Refreshing`]).
     fn busy(&self, _cx: &App) -> bool {
         false
     }
