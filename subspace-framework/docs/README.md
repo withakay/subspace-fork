@@ -135,3 +135,5 @@ If you want to build a Space or know what the Framework offers one, read
   declared secret keys and the Settings secret field.
 - [Product mark colours and size](changes/product-logo/README.md):
   `ProductBuild::logo`, `ProductLogo` and `LogoStyle`.
+- [Navigator at the top](changes/navigator-position-top/README.md):
+  Settings › Layout › Navigator position and `lozenge::LozengeGroup`.
