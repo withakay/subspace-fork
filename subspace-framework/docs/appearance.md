@@ -23,9 +23,13 @@ that fold or unfold dashboard row groups. It controls the installed font
 family, size, bold and italic style. These choices do not style the group's
 chevron, icons, counters or body rows.
 
-If a requested family is absent, the application reports the missing role and
-uses an installed fallback. Old single-font preferences still apply until you
-save independent font choices.
+A theme can name one family for a role or a comma-separated list, as in CSS
+`font-family`. The role uses the first installed family in the list, so a
+theme can ask for a family some machines lack and name the family to use on
+those machines, often one the app embeds. Spaces around each family and empty
+entries are ignored. If no requested family is installed, the application
+reports the missing role, names the list, and uses an installed fallback. Old
+single-font preferences still apply until you save independent font choices.
 
 In **Settings > Appearance**, each font role has a size field with a pixel
 value and minus/plus buttons. Sizes change in 0.5 px steps. Headings accept 10
