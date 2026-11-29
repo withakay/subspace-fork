@@ -33,7 +33,7 @@ pub(crate) const ITEMS: &[Item] = &[
     Item {
         name: "lozenge::LozengeGroup",
         source: "board-kit/dashboard/src/lozenge.rs",
-        used_in: "Settings › Layout's navigator position; a navigator at the top draws its rows the same way.",
+        used_in: "Settings › Layout's navigator position; a navigator at the top draws each run of its rows the same way.",
         samples: lozenges::lozenge_groups,
         kit: None,
     },

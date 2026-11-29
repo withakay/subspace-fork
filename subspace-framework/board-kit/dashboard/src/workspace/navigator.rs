@@ -161,7 +161,7 @@ pub fn nav_section(label: impl Into<SharedString>, cx: &App) -> Stateful<Div> {
         .role(Role::Heading)
         .aria_label(label.clone())
         .flex_shrink_0()
-        .when(top, |section| section.pl_2().pr_1())
+        .when(top, |section| section.px_2().child(RunBreak))
         .when(!top, |section| {
             section.w_full().px(text_edge(&tokens)).pt_3().pb_1()
         })
@@ -169,6 +169,18 @@ pub fn nav_section(label: impl Into<SharedString>, cx: &App) -> Stateful<Div> {
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(tokens.muted)
         .child(header::capitals(&label))
+}
+
+/// Ends the run of segments drawn before a section label, so the rows after
+/// it start a segmented group of their own.
+#[derive(IntoElement)]
+struct RunBreak;
+
+impl RenderOnce for RunBreak {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        row_order::break_run(window, cx);
+        div()
+    }
 }
 
 /// One navigator destination: a glyph, a label, and a count or a mark at the

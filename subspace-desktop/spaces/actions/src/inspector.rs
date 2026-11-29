@@ -11,9 +11,10 @@ use gpui_kit::{
     ParentElement as _, SharedString, Styled as _, TestSupportExt as _, div,
 };
 use subspace_framework::dashboard::action::{Intent, action_button, icon_button};
+use subspace_framework::dashboard::detail_list::DetailList;
 use subspace_framework::dashboard::rich::plain_text;
 use subspace_framework::dashboard::{
-    Tokens, dates, feedback, heading_font, links, list, workspace,
+    Dashboard, Tokens, dates, feedback, heading_font, links, list, workspace,
 };
 use subspace_framework::lucide::IconName;
 
@@ -237,7 +238,11 @@ fn jobs(this: &Actions, record: &Record, cx: &App) -> AnyElement {
             "No jobs yet. A queued run may not have started.",
         ))
     } else {
-        section.children(detail.jobs.iter().map(|job| job_row(job, &tokens)))
+        // A loaded list folds like any detail list, under its own header.
+        return DetailList::new("actions-jobs", "Jobs", <Actions as Dashboard>::ID)
+            .subject(record.key.clone())
+            .children(detail.jobs.iter().map(|job| job_row(job, &tokens)))
+            .into_any_element();
     };
     section.test_support().into_any_element()
 }

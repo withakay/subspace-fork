@@ -121,10 +121,11 @@ controls, including the gap after **Add a Space**.
    strip is for what is open, never for switching views. A person can put
    the navigator at the top instead of the side (`workspace::navigator_position`;
    the side by default, for every Space). There, the navigator is flattened
-   into one row of lozenge radio buttons in draw order, whatever its shape:
-   section labels show as quiet captions between them, indented and parent
-   rows are lozenges like any other, and header actions and the footer sit
-   at the strip's trailing edge. The title does not show; it names the
+   into one row in draw order, whatever its shape: each run of rows between
+   section labels is one segmented lozenge group (`lozenge::LozengeGroup`'s
+   look), the section labels show as quiet captions between the groups,
+   indented and parent rows are segments like any other, and header actions
+   and the footer sit at the strip's trailing edge. The title does not show; it names the
    radio group. A Space builds its navigator the same way for either
    position and never reads the choice.
 7. **State goes to the status bar.** Account, connection, counts and sync
@@ -151,6 +152,13 @@ controls, including the gap after **Add a Space**.
    `Intent::Primary` marks the action that completes a decision, such as Save.
 10. **Shared components and tokens only.** No literal colours or sizes, no
     one-off styled controls. Read sizes from `Tokens::current(cx)`.
+11. **Lists in a detail fold.** Every list in a detail pane or inspector,
+    such as a group's risks or a pull request's checks, is a
+    `detail_list::DetailList`: a disclosure header with the list's title
+    and count, then its rows. More than three items start collapsed to the
+    header (a board's `detail.collapse-after` changes the threshold); a
+    shorter list starts expanded. Fact rows and one-line joins are not
+    lists.
 
 ### Inspector tabs
 
@@ -212,8 +220,10 @@ only on these terms:
   radio group (`Role::RadioGroup`) named after the Space. Tab reaches the
   chosen one; Left and Right move the focus between them and stop at the
   ends, and Enter or Space chooses one, so moving past a view does not
-  load it. Other single choices drawn as lozenges use
-  `lozenge::LozengeGroup`, where the arrows choose as they move.
+  load it. Other single choices drawn as a segmented lozenge group use
+  `lozenge::LozengeGroup`, where the arrows choose as they move. In either,
+  the outline stays the same for every segment; the chosen one shows by its
+  accent fill and accent label.
 
 ### Contextual action in Decisions
 
@@ -526,6 +536,10 @@ A reviewer ticks:
       tab's line beside a dock's, a toolbar's line over a list's top line,
       or a nested panel's border on its parent's.
 - [ ] Views are in the navigator; the tab strip shows only what is open.
+      At the top, each run of views is one segmented group, rounded only at
+      its two ends.
+- [ ] Every list in a detail pane or inspector is a `DetailList`, collapsed
+      when it has more than three items.
 - [ ] Account, connection, counts and sync time are in the status bar.
 - [ ] There is no large Space heading or line of context.
 - [ ] Only shared components and theme tokens are used.

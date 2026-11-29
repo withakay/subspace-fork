@@ -20,7 +20,8 @@ Layout and UI
 - [ ] Workspace layout (`workspace::Workspace`): views in the navigator, what is open in the tab strip, search, filters and actions in the toolbar, the selection's detail in the inspector; no Space heading or context line
 - [ ] One text edge from `workspace::text_edge`; reading content no wider than `workspace::READING_WIDTH_PX`
 - [ ] Strips line up: the pane starts with a tab strip, or with `Toolbar::strip` where it has none, so its hairline is one line with the dock headers; one line per edge, no two borders butting together
-- [ ] Navigator at the top (Settings › Layout): the views show as one strip of lozenges above the panes with no side column, sections as captions, and the panes' strips still line up
+- [ ] Detail lists (`detail_list::DetailList`): every list in a detail pane or inspector folds under its header, collapsed above three items
+- [ ] Navigator at the top (Settings › Layout): the views show as one strip above the panes with no side column, each run of views one segmented lozenge group, sections as captions between groups, and the panes' strips still line up
 - [ ] Navigator and inspector choices stored and reported through `Dashboard::docks` and `Dashboard::toggle_dock` for the status bar's switches; a view menu in the toolbar while the navigator is hidden
 - [ ] Follows the design guide (docs/design-guide.md); its screenshots match the shell anatomy image
 - [ ] List board hooks (`ListDashboard`), or the reason for a custom layout

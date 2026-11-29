@@ -137,3 +137,5 @@ If you want to build a Space or know what the Framework offers one, read
   `ProductBuild::logo`, `ProductLogo` and `LogoStyle`.
 - [Navigator at the top](changes/navigator-position-top/README.md):
   Settings › Layout › Navigator position and `lozenge::LozengeGroup`.
+- [Segmented lozenges and collapsible detail lists](changes/segmented-lozenges-detail-lists/README.md):
+  joined lozenge segments and `detail_list::DetailList`.

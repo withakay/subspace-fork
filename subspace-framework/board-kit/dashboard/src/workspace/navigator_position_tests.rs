@@ -117,7 +117,11 @@ fn a_nested_row_is_a_lozenge_in_the_same_row(cx: &mut TestAppContext) {
         let beta = window.find("view-b").bounds();
         let gamma = window.find("view-c").bounds();
         assert_eq!(gamma.top(), beta.top(), "the strip is flat");
-        assert!(gamma.left() > beta.right());
+        assert_eq!(
+            gamma.left(),
+            beta.right(),
+            "the views join in one segmented group"
+        );
         let strip = window.find("workspace-navigator").bounds();
         let first = window.find("view-a").bounds();
         assert!(
@@ -162,4 +166,31 @@ fn tab_reaches_the_chosen_lozenge_and_the_arrows_and_enter_choose(cx: &mut TestA
             "it stops at the first"
         );
     });
+}
+
+#[test]
+fn each_run_between_section_labels_is_one_segmented_group() {
+    use super::row_order::run_ends;
+    use crate::lozenge::Ends;
+    let runs = vec![
+        vec!["a".into(), "b".into(), "c".into()],
+        vec!["by-repo".into()],
+    ];
+    let ends = run_ends(&runs);
+    assert_eq!(
+        ends["a"],
+        Ends {
+            first: true,
+            last: false
+        }
+    );
+    assert_eq!(ends["b"], Ends::default());
+    assert_eq!(
+        ends["c"],
+        Ends {
+            first: false,
+            last: true
+        }
+    );
+    assert_eq!(ends["by-repo"], Ends::ALONE);
 }

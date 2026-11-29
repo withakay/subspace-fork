@@ -1,6 +1,6 @@
 use gpui_kit::{Hsla, Rgba, rgb};
 
-use super::{chosen_colours, step_choice, surfaces, tab_stop};
+use super::{Ends, chosen_colours, step_choice, surfaces, tab_stop};
 use crate::contrast::{composite, ratio_over};
 use crate::tokens::Tokens;
 
@@ -35,7 +35,7 @@ fn over(colour: Hsla, surface: Rgba) -> Rgba {
 }
 
 #[test]
-fn the_chosen_lozenge_keeps_three_to_one_against_an_unchosen_one() {
+fn the_chosen_segment_label_and_the_focus_ring_keep_their_contrast() {
     for (dark, tokens) in [
         (true, yellow_accent(true)),
         (false, yellow_accent(false)),
@@ -44,12 +44,6 @@ fn the_chosen_lozenge_keeps_three_to_one_against_an_unchosen_one() {
         let chosen = chosen_colours(&tokens);
         for surface in surfaces(&tokens) {
             let fill = over(chosen.fill, surface);
-            // The chosen outline against the unchosen lozenge's fill (the
-            // surface) and outline, and against its own fill.
-            for against in [surface, over(tokens.line, surface), fill] {
-                let ratio = ratio_over(chosen.outline.into(), against);
-                assert!(ratio >= 3.0, "dark {dark}: outline {ratio:.2}");
-            }
             let label = ratio_over(chosen.label.into(), fill);
             assert!(label >= 4.5, "dark {dark}: label {label:.2}");
             // The focus ring, inside the outline, reads on the chosen fill.
@@ -63,8 +57,42 @@ fn the_chosen_lozenge_keeps_three_to_one_against_an_unchosen_one() {
 fn a_dark_theme_keeps_its_own_accent() {
     let tokens = yellow_accent(true);
     let chosen = chosen_colours(&tokens);
-    assert_eq!(chosen.outline, tokens.accent);
     assert_eq!(chosen.label, tokens.accent);
+}
+
+#[test]
+fn the_first_and_last_segments_take_the_rounded_ends() {
+    assert_eq!(Ends::of(0, 1), Ends::ALONE, "one segment is a whole pill");
+    assert_eq!(
+        Ends::of(0, 2),
+        Ends {
+            first: true,
+            last: false
+        }
+    );
+    assert_eq!(
+        Ends::of(1, 2),
+        Ends {
+            first: false,
+            last: true
+        }
+    );
+    let three: Vec<Ends> = (0..3).map(|index| Ends::of(index, 3)).collect();
+    assert_eq!(
+        three,
+        [
+            Ends {
+                first: true,
+                last: false
+            },
+            Ends::default(),
+            Ends {
+                first: false,
+                last: true
+            },
+        ],
+        "the middle segment has square corners"
+    );
 }
 
 #[test]
@@ -135,6 +163,9 @@ mod rendered {
             assert_eq!(window.find("place").role(), Some(Role::RadioGroup));
             let side = window.find(id("side"));
             assert_eq!(side.role(), Some(Role::RadioButton));
+            let top = window.find(id("top")).bounds();
+            assert_eq!(side.bounds().right(), top.left(), "the segments join");
+            assert_eq!(side.bounds().top(), top.top());
             assert_eq!(side.selected(), Some(true));
             assert_eq!(window.find(id("top")).selected(), Some(false));
         });

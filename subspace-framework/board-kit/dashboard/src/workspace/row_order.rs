@@ -10,7 +10,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use gpui_kit::{AnyWindowHandle, App, Entity, EntityId, FocusHandle, Global, WeakEntity, Window};
+use gpui_kit::{
+    AnyWindowHandle, App, Entity, EntityId, FocusHandle, Global, SharedString, WeakEntity, Window,
+};
+
+use crate::lozenge::Ends;
 
 /// One navigator's focusable rows, in the order last drawn.
 #[derive(Default)]
@@ -19,6 +23,23 @@ pub(super) struct NavigatorRows {
     /// The rows already in `order`, by their focus state, so a row drawn
     /// twice joins once without a search of the whole order.
     joined: HashSet<EntityId>,
+    /// At the top, the rows drawn this frame in runs between section
+    /// labels: each run is one segmented group.
+    runs: Vec<Vec<SharedString>>,
+    /// Each row's place in its run, as last drawn.
+    ends: HashMap<SharedString, Ends>,
+}
+
+/// Each row's place in its run.
+pub(super) fn run_ends(runs: &[Vec<SharedString>]) -> HashMap<SharedString, Ends> {
+    runs.iter()
+        .flat_map(|run| {
+            let len = run.len();
+            run.iter()
+                .enumerate()
+                .map(move |(index, key)| (key.clone(), Ends::of(index, len)))
+        })
+        .collect()
 }
 
 /// The navigator each window is drawing, whose order the rows drawn after it
@@ -41,10 +62,20 @@ pub(super) fn begin(window: &mut Window, cx: &mut App) {
     let rows = window.use_keyed_state("workspace-navigator-rows", cx, |_, _| {
         NavigatorRows::default()
     });
-    rows.update(cx, |rows, _| {
+    // A row learns where it sits in its run from the frame before, so the
+    // runs drawn last frame set this frame's ends; a change draws again.
+    let changed = rows.update(cx, |rows, _| {
         rows.order.clear();
         rows.joined.clear();
+        let ends = run_ends(&rows.runs);
+        rows.runs.clear();
+        let changed = ends != rows.ends;
+        rows.ends = ends;
+        changed
     });
+    if changed {
+        window.refresh();
+    }
     let open = cx.windows();
     let drawing = &mut cx.default_global::<Drawing>().0;
     drawing.retain(|handle, _| open.contains(handle));
@@ -71,6 +102,49 @@ pub(super) fn push(
         }
     });
     Some(rows)
+}
+
+/// The navigator being drawn in this window, if any.
+fn drawing(window: &Window, cx: &App) -> Option<Entity<NavigatorRows>> {
+    cx.try_global::<Drawing>()?
+        .0
+        .get(&window.window_handle())?
+        .upgrade()
+}
+
+/// Adds the row `key` to the current run of the navigator being drawn and
+/// returns where it sat in its run last frame; a row new this frame is
+/// taken as the end of its run.
+pub(super) fn join_run(key: &SharedString, window: &Window, cx: &mut App) -> Ends {
+    let Some(rows) = drawing(window, cx) else {
+        return Ends::ALONE;
+    };
+    rows.update(cx, |rows, _| {
+        let run = match rows.runs.last_mut() {
+            Some(run) => run,
+            None => {
+                rows.runs.push(Vec::new());
+                &mut rows.runs[0]
+            }
+        };
+        let first = run.is_empty();
+        run.push(key.clone());
+        rows.ends
+            .get(key)
+            .copied()
+            .unwrap_or(Ends { first, last: true })
+    })
+}
+
+/// Ends the current run, as a section label does.
+pub(super) fn break_run(window: &Window, cx: &mut App) {
+    if let Some(rows) = drawing(window, cx) {
+        rows.update(cx, |rows, _| {
+            if rows.runs.last().is_some_and(|run| !run.is_empty()) {
+                rows.runs.push(Vec::new());
+            }
+        });
+    }
 }
 
 /// Moves the keyboard focus from the row `from` to the next or the previous

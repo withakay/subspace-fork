@@ -41,7 +41,6 @@ pub(super) fn strip(navigator: Navigator, window: &Window, cx: &App) -> impl Int
                 .flex_1()
                 .min_w_0()
                 .h_full()
-                .gap_1()
                 .items_center()
                 .overflow_x_scroll()
                 .children(navigator.children),
@@ -83,6 +82,7 @@ impl NavRow {
             tokens.fg
         };
         let keys = arrow_keys(focus.clone(), rows.clone());
+        let ends = row_order::join_run(&self.key, window, cx);
         let pill = h_flex()
             .id(ElementId::Name(self.key))
             .test_support()
@@ -95,7 +95,15 @@ impl NavRow {
                 Toggled::False
             })
             .aria_selected(self.selected)
-            .map(|pill| lozenge::pill_style(pill, marking, ring, false, &tokens))
+            .map(|segment| {
+                let look = lozenge::Look {
+                    chosen: marking,
+                    ring,
+                    disabled: false,
+                    ends,
+                };
+                lozenge::segment_style(segment, look, &tokens)
+            })
             .text_size(tokens.secondary_size())
             .text_color(text)
             .children(self.leading.or_else(|| {

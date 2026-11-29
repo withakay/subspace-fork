@@ -11,11 +11,14 @@ use gpui_kit::{
 };
 use subspace_framework::client_github::model::{GhCheck, GhItem, GhItemDetail, ItemKind};
 use subspace_framework::dashboard::action::{Intent, action_button, icon_button, main_action};
+use subspace_framework::dashboard::detail_list::DetailList;
 use subspace_framework::dashboard::list::{self, ListDashboard as _};
 use subspace_framework::dashboard::panel::IconName;
 use subspace_framework::dashboard::tokens::ButtonRole;
 use subspace_framework::dashboard::workspace::{self, Inspector};
-use subspace_framework::dashboard::{Tokens, anchored, avatar, feedback, heading_font, links};
+use subspace_framework::dashboard::{
+    Dashboard, Tokens, anchored, avatar, feedback, heading_font, links,
+};
 
 use crate::Github;
 use crate::detail::OnAction;
@@ -136,7 +139,7 @@ impl Github {
         let detail = self.item_detail_of(&item.key);
         let mut sections = vec![self.properties(item, detail, cx)];
         if item.kind == ItemKind::Pr {
-            sections.push(reviewers(detail, cx));
+            sections.push(reviewers(&item.key, detail, cx));
         }
         if let Some(detail) = detail.filter(|detail| !detail.check_runs.is_empty()) {
             sections.push(self.checks(&item.key, &detail.check_runs, cx));
@@ -174,7 +177,7 @@ impl Github {
             .into_any_element()
     }
 
-    /// Checks · n: one row per check, collapsed to the failing ones above
+    /// Checks, a collapsible list: one row per check, collapsed to the failing ones above
     /// `CHECKS_SHOWN` until all are asked for.
     fn checks(&self, key: &str, runs: &[GhCheck], cx: &App) -> AnyElement {
         let tokens = Tokens::current(cx);
@@ -184,7 +187,9 @@ impl Github {
             .into_iter()
             .enumerate()
             .map(|(index, row)| status_row("gh-check", index, row, false, &tokens));
-        workspace::section(format!("Checks · {}", runs.len()), cx)
+        DetailList::new("gh-inspector-checks", "Checks", <Github as Dashboard>::ID)
+            .subject(key.to_owned())
+            .count(runs.len())
             .children(toggle)
             .children(rows)
             .into_any_element()

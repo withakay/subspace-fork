@@ -10,9 +10,10 @@ use subspace_framework::client_github::model::{GhEvent, display_name};
 use subspace_framework::dashboard::rich::{Format, rich_text};
 use subspace_framework::dashboard::{Tokens, links};
 
+use super::status::{detail_list, ruled};
 use super::{
     EVENT_BODY_INDENT_PX, EVENT_GAP_PX, OnAction, PanelInput, SECTION_GAP_PX, action_bar, glyph,
-    heading, note,
+    note,
 };
 use crate::model::age;
 use crate::rows::{person_glyph, reviewer_badge};
@@ -41,17 +42,13 @@ pub fn events(body: Div, input: &PanelInput<'_>, tokens: &Tokens, key: &str) -> 
     let Some(detail) = input.detail else {
         return body;
     };
-    body.child(heading(
-        format!("Activity ({})", detail.events.len()),
-        tokens,
-    ))
-    .children(
-        detail
-            .events
-            .iter()
-            .enumerate()
-            .map(|(index, event)| event_row(index, event, input, tokens, key)),
-    )
+    let rows = detail
+        .events
+        .iter()
+        .enumerate()
+        .map(|(index, event)| event_row(index, event, input, tokens, key).into_any_element());
+    let list = detail_list("gh-activity", "Activity", key, detail.events.len());
+    body.child(ruled(list.children(rows), tokens))
 }
 
 fn event_row(

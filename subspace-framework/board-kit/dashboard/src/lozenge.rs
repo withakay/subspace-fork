@@ -1,6 +1,9 @@
-//! A row of lozenge radio buttons: pill-shaped choices of which exactly one is
-//! chosen, such as a Space's views shown above its content. Each lozenge is a
-//! radio button in a radio group. The chosen one is the group's only tab
+//! A segmented lozenge group: joined radio buttons inside one pill-shaped
+//! outline, of which exactly one is chosen, such as a Space's views shown
+//! above its content. The first segment has the pill's rounded left end,
+//! the last its rounded right end, and the segments between square corners;
+//! one segment alone is a whole pill. Each segment is a radio button in a
+//! radio group. The chosen one is the group's only tab
 //! stop; the arrow keys move the choice to the next or previous lozenge that
 //! is not disabled, as native radio buttons do, and Space or Enter chooses
 //! the focused one. A click chooses a lozenge without taking the keyboard
@@ -21,9 +24,10 @@ use subspace_lucide::SvgIcon;
 use crate::tokens::Tokens;
 
 mod style;
+pub use style::Ends;
 #[cfg(test)]
 pub(crate) use style::surfaces;
-pub(crate) use style::{Chosen, chosen_colours, pill_style};
+pub(crate) use style::{Chosen, Look, chosen_colours, segment_style};
 
 /// The handler a group calls with the index of the lozenge chosen.
 type SelectHandler = Rc<dyn Fn(&usize, &mut Window, &mut App)>;
@@ -163,7 +167,6 @@ impl RenderOnce for LozengeGroup {
             .role(Role::RadioGroup)
             .aria_label(self.label)
             .flex_shrink_0()
-            .gap_1()
             .items_center()
             .children(
                 self.items
@@ -262,7 +265,12 @@ impl Shared {
             self.disabled.clone(),
             self.focus.clone(),
         );
-        let marking = state.chosen.then_some(self.marking);
+        let look = Look {
+            chosen: state.chosen.then_some(self.marking),
+            ring: state.ring,
+            disabled: item.disabled,
+            ends: Ends::of(index, self.count),
+        };
         let pill = h_flex()
             .id(ElementId::from((self.id.clone(), item.key.clone())))
             .test_support()
@@ -273,7 +281,7 @@ impl Shared {
             .aria_position_in_set(index + 1)
             .aria_size_of_set(self.count)
             .track_focus(&state.handle)
-            .map(|pill| pill_style(pill, marking, state.ring, item.disabled, &self.tokens))
+            .map(|segment| segment_style(segment, look, &self.tokens))
             .text_size(self.tokens.secondary_size())
             .text_color(state.text);
         self.content(pill, item, &state)

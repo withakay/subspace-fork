@@ -1,5 +1,5 @@
-//! How a lozenge is drawn: its pill, and the chosen lozenge's legible
-//! accent marking.
+//! How a segment is drawn: its place in the joined outline, and the chosen
+//! segment's legible accent marking.
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{BoxShadow, Hsla, InteractiveElement, Rgba, Styled, px};
@@ -11,21 +11,18 @@ use crate::tokens::Tokens;
 /// The fill of a chosen lozenge: the accent, faint, as on the current
 /// Space's tab in the app's top bar (`glass::accent_material`).
 const CHOSEN_FILL: f32 = 0.12;
-/// WCAG 1.4.11 non-text contrast for the chosen lozenge's outline.
-const OUTLINE_CONTRAST: f64 = 3.0;
 /// WCAG 1.4.3 contrast for the chosen lozenge's label.
 const LABEL_CONTRAST: f64 = 4.5;
 /// The keyboard focus ring's width, inside the 1 px outline.
 const FOCUS_RING_PX: f32 = 2.;
 
-/// How a chosen lozenge is marked, as the current Space is in the top bar:
-/// an accent outline, an accent-tinted fill and accent text and glyph. The
-/// theme's accent is used as it is where it keeps 3:1 (outline) and 4.5:1
-/// (label) on the surfaces a lozenge sits on; otherwise it moves towards the
-/// theme's text colour until it does, as switch tracks do.
+/// How a chosen segment is marked: an accent-tinted fill and accent text
+/// and glyph, as the current Space is in the top bar. The outline does not
+/// change. The theme's accent is used as it is where it keeps 4.5:1 on the
+/// fill; otherwise it moves towards the theme's text colour until it does,
+/// as switch tracks do.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Chosen {
-    pub(crate) outline: Hsla,
     pub(crate) fill: Hsla,
     pub(crate) label: Hsla,
 }
@@ -39,53 +36,85 @@ pub(crate) fn surfaces(tokens: &Tokens) -> [Rgba; 4] {
 }
 
 pub(crate) fn chosen_colours(tokens: &Tokens) -> Chosen {
-    let surfaces = surfaces(tokens);
     let fill = tokens.accent.opacity(CHOSEN_FILL);
-    let filled = surfaces.map(|surface| composite(fill.into(), surface));
-    // An unchosen lozenge's outline, beside which the chosen one must read.
-    let outlined = surfaces.map(|surface| composite(tokens.line.into(), surface));
-    let backgrounds: Vec<Rgba> = surfaces
-        .iter()
-        .chain(&filled)
-        .chain(&outlined)
-        .copied()
-        .collect();
+    let filled = surfaces(tokens).map(|surface| composite(fill.into(), surface));
     Chosen {
-        outline: legible_at(tokens.accent, tokens.fg, &backgrounds, OUTLINE_CONTRAST),
         fill,
         label: legible_at(tokens.accent, tokens.fg, &filled, LABEL_CONTRAST),
     }
 }
 
-/// The pill a lozenge is drawn in: a rounded `line` outline, or the chosen
-/// marking ([`Chosen`]). The keyboard focus adds a 2 px ring in the strong
-/// text colour inside the outline, so a focused lozenge keeps its outline
-/// and reads as focused whether it is chosen or not. Navigator rows at the
-/// top of a Space share it.
-pub(crate) fn pill_style<E: Styled + InteractiveElement + FluentBuilder>(
-    pill: E,
-    chosen: Option<Chosen>,
-    ring: bool,
-    disabled: bool,
+/// Where a segment sits in its group: the first has the pill's rounded
+/// left end, the last its rounded right end, one alone both, and any in
+/// between square corners.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Ends {
+    pub first: bool,
+    pub last: bool,
+}
+
+impl Ends {
+    /// The segment at `index` of `len`.
+    pub fn of(index: usize, len: usize) -> Self {
+        Self {
+            first: index == 0,
+            last: index + 1 == len,
+        }
+    }
+
+    /// A segment alone: both ends rounded.
+    pub const ALONE: Self = Self {
+        first: true,
+        last: true,
+    };
+}
+
+/// How one segment shows: its marking when chosen, the keyboard focus ring,
+/// whether it is disabled, and where it sits in its group.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Look {
+    pub(crate) chosen: Option<Chosen>,
+    pub(crate) ring: bool,
+    pub(crate) disabled: bool,
+    pub(crate) ends: Ends,
+}
+
+/// One segment of a segmented lozenge group. Every segment has the `line`
+/// outline, chosen or not; the segments join, each drawing the divider on
+/// its left and the last also closing the right. The chosen segment
+/// ([`Chosen`]) takes the accent fill and label. The keyboard focus adds a
+/// 2 px ring in the strong text colour inside the outline. Navigator rows
+/// at the top of a Space share it.
+pub(crate) fn segment_style<E: Styled + InteractiveElement + FluentBuilder>(
+    segment: E,
+    look: Look,
     tokens: &Tokens,
 ) -> E {
-    pill.flex_shrink_0()
+    let ends = look.ends;
+    segment
+        .flex_shrink_0()
         .gap_1()
         .items_center()
         .h(tokens.row_height)
         .px(tokens.pad_x)
-        .rounded_full()
-        .border_1()
-        .border_color(chosen.map_or(tokens.line, |chosen| chosen.outline))
-        .when_some(chosen, |pill, chosen| pill.bg(chosen.fill))
-        .when(ring, |pill| {
-            pill.shadow(vec![
+        .border_t_1()
+        .border_b_1()
+        .border_l_1()
+        .when(ends.last, |segment| segment.border_r_1())
+        .border_color(tokens.line)
+        .when(ends.first, |segment| segment.rounded_l_full())
+        .when(ends.last, |segment| segment.rounded_r_full())
+        .when_some(look.chosen, |segment, chosen| segment.bg(chosen.fill))
+        .when(look.ring, |segment| {
+            segment.shadow(vec![
                 BoxShadow::new(px(0.), px(0.), tokens.fg_strong)
                     .spread_radius(px(FOCUS_RING_PX))
                     .inset(),
             ])
         })
-        .when(chosen.is_none() && !disabled, |pill| {
-            pill.cursor_pointer().hover(|style| style.bg(tokens.hair))
+        .when(look.chosen.is_none() && !look.disabled, |segment| {
+            segment
+                .cursor_pointer()
+                .hover(|style| style.bg(tokens.hair))
         })
 }
