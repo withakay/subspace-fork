@@ -350,9 +350,10 @@ terminal panel is an example.
 
 - **What**: `connection_settings()` lists the shared service editor's fields the
   board needs: `ConnectionField::GitHubCredentials`, `Token(…)`,
-  `Repositories` or a `Note`. Tokens stay in the private config editor; never
-  copy them into UI state.
-- **Use it when**: the board uses a shared service account (GitHub today).
+   `Repositories`, a `Note` or a Space-named `Secret(SecretField)`. Tokens stay
+   in the private config editor; never copy saved tokens into UI state.
+- **Use it when**: the board uses a shared service account (GitHub today) or
+  needs to keep, replace and clear a token in its own settings file.
 - **Example**: `spaces/github/src/lib.rs`, `spaces/actions/src/dashboard.rs`.
 - **Reference**: [`ConnectionField`](../board-kit/dashboard/src/settings.rs) and the shell's Settings dialog.
 
@@ -367,6 +368,18 @@ terminal panel is an example.
 - **Use it when**: the board has its own settings, such as IRC's networks.
 - **Example**: `spaces/irc/src/config.rs` and `spaces/irc/src/editor.rs`.
 - **Reference**: `Services::board_config_file` in the board kit.
+
+### Private secrets in the board's own file
+
+- **Secrets**: declare `ConnectionField::Secret(SecretField::new(key, label))`.
+  The host strips that key before calling the factory and supplies the shared
+  saved-token row. Clear and replacement are drafts until Save. Blank input
+  keeps the saved secret. Saving clears new input and writes an owner-only file.
+- **Status**: the Space's `BoardSettingsEditor` view can render a non-secret
+  status from its own background state. Do not resolve credentials or make
+  network calls during render.
+- **Use it when**: the board keeps a token or key in its own settings file.
+- **Reference**: [Settings editors](settings.md) gives the API and an example.
 
 ### Feature flags
 

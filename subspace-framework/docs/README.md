@@ -38,6 +38,8 @@ If you want to build a Space or know what the Framework offers one, read
   Space's in-app guide.
 - [Features and experiments](feature-flags.md): board enablement, experiment
   registration, graduation and removal.
+- [Settings editors](settings.md): per-Space files and shell-owned secret
+  drafts.
 
 ## Shared UI
 
@@ -129,3 +131,5 @@ If you want to build a Space or know what the Framework offers one, read
   `core::config::configure_default_chat_engine` for configs that name none.
 - [App-owned Copilot task subjects](changes/copilot-task-subjects/README.md):
   registered subject kinds and tasks started for them.
+- [Space secrets in the per-Space settings file](changes/space-secret-settings/README.md):
+  declared secret keys and the Settings secret field.
