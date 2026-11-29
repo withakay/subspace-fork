@@ -60,6 +60,30 @@ It does not prove creation succeeded. Do not blindly retry an unknown outcome.
 If GitHub confirms creation but saving the local reference fails, retain the
 task and warn the user rather than resubmit it.
 
+## Queued prompts for one task
+
+`core::copilot_task_queue::TaskQueue` holds prompts that a Space queued
+instead of starting a task, so that several of them can go to one task.
+`TaskQueue::from_system()` uses `copilot-task-queue.json` beside the state
+file; the file and its directory are owner-only. The file holds the prompt,
+the repository, a source label, a title, the queue time and an optional
+subject key (`kind:id`), never credentials. `add` replaces an item with the
+same subject in the same repository. The queue holds at most `MAX_QUEUED`
+items, and each prompt at most `MAX_PROMPT_UTF16` UTF-16 code units. Reads and
+writes block; run them off the UI thread.
+
+`combine(items, limit)` makes one prompt from items in one repository: a
+shared goal and done condition, the list of items, then one section per item
+with its headings one level deeper. A section of at least 200 UTF-16 code units
+that an earlier item holds word for word is replaced by a pointer to that
+item. `CombineError` names an empty selection, a selection across
+repositories, or a prompt over `limit`; its `Display` text is for the user.
+
+The Copilot Agents Space lists the queue and sends a selection as one task
+after the user confirms the combined prompt. On success it removes the sent
+items and records the task under each item's subject, so the queuing Space
+can show the task for its item.
+
 ## GitHub reads for app-owned evidence
 
 `Client::rest_pages(login, path, max_pages)` returns `RestPage` with raw JSON

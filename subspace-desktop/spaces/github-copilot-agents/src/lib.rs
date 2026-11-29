@@ -33,6 +33,7 @@ mod opened;
 mod palette;
 mod panels;
 mod peek;
+mod queue;
 mod rows;
 mod search_index;
 mod shell;
@@ -114,6 +115,8 @@ pub struct CopilotAgents {
     _watcher: GpuiTask<()>,
     _subscriptions: Vec<Subscription>,
     pub(crate) overflow_toolbar: Option<Entity<OverflowToolbar>>,
+    /// The prompts other Spaces queued, and the Queue view's state.
+    pub(crate) queue: queue::Queue,
 }
 
 impl CopilotAgents {
@@ -126,6 +129,9 @@ impl CopilotAgents {
     /// its tab shows, else the selected one. A group header stands for
     /// nothing here.
     pub(crate) fn target(&self) -> Option<&AgentRow> {
+        if self.queue.showing && self.item.showing().is_none() {
+            return None;
+        }
         match self.item.showing() {
             Some(key) => self.row(key),
             None => self.row(self.list.selected()?),

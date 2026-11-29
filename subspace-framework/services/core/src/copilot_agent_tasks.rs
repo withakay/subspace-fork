@@ -1,7 +1,6 @@
 //! Private subject-to-task references. Prompts and credentials are never stored.
 
 use std::collections::BTreeMap;
-use std::fs;
 use std::io;
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
@@ -20,9 +19,6 @@ const MAX_SUBJECT_ID_CHARS: usize = 200;
 const MAX_TASK_ID_CHARS: usize = 100;
 /// The current file version. Version 1 had no `monitor` flag.
 const FILE_VERSION: u32 = 2;
-/// The directory mode of the task file's directory: owner only.
-#[cfg(unix)]
-const OWNER_ONLY_DIR_MODE: u32 = 0o700;
 // Two dashboards share one file. Keep its read-modify-write operation atomic
 // within the process, including across separately constructed store handles.
 static WRITES: Mutex<()> = Mutex::new(());
@@ -82,18 +78,12 @@ impl TaskStore {
     }
 
     fn read(&self) -> io::Result<File> {
-        let text = match fs::read_to_string(&self.file) {
-            Ok(text) => text,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(File::default()),
-            Err(error) => return Err(error),
-        };
-        let mut file: File = serde_json::from_str(&text).map_err(io::Error::other)?;
-        if file.version == 0 || file.version > FILE_VERSION {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "Unknown agent task file version.",
-            ));
-        }
+        let mut file = state::read_versioned_json(
+            &self.file,
+            |file: &File| file.version,
+            FILE_VERSION,
+            "Unknown agent task file version.",
+        )?;
         file.version = FILE_VERSION;
         file.subjects.retain(|subject, entries| {
             entries.retain(valid_entry);
@@ -155,18 +145,7 @@ impl TaskStore {
     }
 
     fn save(&self, file: &File) -> io::Result<()> {
-        if let Some(dir) = self.file.parent() {
-            let mut builder = fs::DirBuilder::new();
-            builder.recursive(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::DirBuilderExt as _;
-                builder.mode(OWNER_ONLY_DIR_MODE);
-            }
-            builder.create(dir)?;
-        }
-        let text = serde_json::to_string_pretty(file).map_err(io::Error::other)?;
-        state::write_atomic(&self.file, &text)
+        state::write_private_json(&self.file, file)
     }
 }
 

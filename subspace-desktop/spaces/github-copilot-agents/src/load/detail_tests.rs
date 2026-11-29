@@ -50,6 +50,7 @@ fn board(_: &mut Window, cx: &mut Context<CopilotAgents>) -> CopilotAgents {
         _watcher: GpuiTask::ready(()),
         _subscriptions: Vec::new(),
         overflow_toolbar: None,
+        queue: Default::default(),
     }
 }
 

@@ -141,3 +141,5 @@ If you want to build a Space or know what the Framework offers one, read
   joined lozenge segments and `detail_list::DetailList`.
 - [PRs state pill, arrow keys and full detail](changes/prs-state-pill/README.md):
   `Pill::state`, `prop_pill`, `glyph_slot` and the PRs Space.
+- [Copilot task queue](changes/copilot-task-queue/README.md):
+  `core::copilot_task_queue` and the Copilot Agents Queue view.
