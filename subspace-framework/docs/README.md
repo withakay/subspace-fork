@@ -123,3 +123,5 @@ If you want to build a Space or know what the Framework offers one, read
   `feedback::text_skeleton`, placeholder lines for prose that is still loading.
 - [Failed-state actions for list Spaces](changes/list-failed-actions/README.md):
   `ListDashboard::failed_actions` and `failed_note` before Retry.
+- [An app's default chat engine](changes/default-chat-engine/README.md):
+  `core::config::configure_default_chat_engine` for configs that name none.
