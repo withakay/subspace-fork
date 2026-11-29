@@ -33,7 +33,6 @@ use super::space_menu::with_space_menu;
 use super::{SubspaceApp, ToggleChat};
 
 /// Toolbar layout, in pixels.
-const LOGO_SIZE: f32 = 14.;
 /// The first row's least height, with or without the logo.
 const ROW_MIN_HEIGHT: f32 = 28.;
 /// A tab capsule's padding around the label's line; `--nav-h` is its least height.
@@ -342,9 +341,11 @@ impl SubspaceApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let logo = crate::assets::toolbar_logo_size(cx);
         let controls = subspace_dashboard::icon_button::Metrics::current(cx)
             .row_height()
-            .to_pixels(window.rem_size());
+            .to_pixels(window.rem_size())
+            .max(logo);
         let height = first_row_height(tab_height(tokens), tokens, controls);
         super::titlebar::align_traffic_lights(&mut self.traffic_lights_row, height, window);
         h_flex()
@@ -404,6 +405,8 @@ impl SubspaceApp {
             shell_actions.into_any_element(),
         ];
         let first_row = self.first_row(tokens, children, window, cx);
+        let inset = crate::assets::toolbar_logo_size(cx) + px(BAR_GAP);
+        let below_group = below_group.map(|group| below_row(group, inset));
         let busy_element = busy.then(|| busy_bar(tokens).into_any_element());
         let bar = super::titlebar::draggable(v_flex().id("app-toolbar"));
         toolbar_view(bar, tokens, first_row, below_group, busy_element)
@@ -412,7 +415,7 @@ impl SubspaceApp {
 
 fn toolbar_logo(busy: bool, cx: &App) -> AnyElement {
     use subspace_dashboard::activity_mark::{ActivityMark, in_product_toolbar};
-    let size = px(LOGO_SIZE);
+    let size = crate::assets::toolbar_logo_size(cx);
     let artwork = if busy && in_product_toolbar(cx) {
         ActivityMark::new("toolbar-activity-mark", size).into_any_element()
     } else {
@@ -466,16 +469,20 @@ fn toolbar_view(
         .border_color(tokens.chrome_line)
         .text_size(tokens.row_font)
         .child(first_row)
-        .children(below_group.map(|group| {
-            h_flex()
-                .id("board-toolbar-row")
-                .test_support()
-                .min_w_0()
-                .max_w_full()
-                .pl(px(LOGO_SIZE + BAR_GAP))
-                .child(group)
-        }))
+        .children(below_group)
         .children(busy_element)
+}
+
+/// The board group's row below the tabs, indented under the first row's logo.
+fn below_row(group: AnyElement, inset: gpui_kit::Pixels) -> AnyElement {
+    h_flex()
+        .id("board-toolbar-row")
+        .test_support()
+        .min_w_0()
+        .max_w_full()
+        .pl(inset)
+        .child(group)
+        .into_any_element()
 }
 
 fn measured_group(

@@ -607,7 +607,10 @@ The `shell::toolbar` Component gallery card covers the title bar, including
 its product mark. Themed one-tone marks use GPUI's `svg()` at the 14 px slot's
 device-pixel size, with the artwork's baked dark/light brand tone. These are
 asset colours, not general interface tokens. Compatibility `product.svg`
-artwork uses `img()` to retain its own colours. No custom drawing is needed.
+artwork uses `img()` to retain its own colours, as does every mark of an app
+that sets `ProductBuild::logo` to `LogoStyle::Image`, which also sets the
+slot's size ([Product mark](appearance.md#product-mark)). No custom drawing is
+needed.
 
 | Composition | Canonical path | Why it stays in the shell |
 | --- | --- | --- |

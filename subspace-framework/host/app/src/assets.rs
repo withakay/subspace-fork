@@ -4,13 +4,56 @@ use std::borrow::Cow;
 
 use gpui_kit::component::{ActiveTheme as _, ThemeMode};
 use gpui_kit::{
-    AnyElement, App, AssetSource, IntoElement as _, ObjectFit, Pixels, Result, SharedString,
-    Styled as _, StyledImage as _, img, rgb, svg,
+    AnyElement, App, AssetSource, Global, IntoElement as _, ObjectFit, Pixels, Result,
+    SharedString, Styled as _, StyledImage as _, img, px, rgb, svg,
 };
 
 /// Preserve the artwork's baked brand tones when drawing its alpha mask.
 const DARK_MARK_TONE: u32 = 0xF0EFED;
 const LIGHT_MARK_TONE: u32 = 0x111111;
+
+/// How the product's themed marks (`product-dark.svg`, `product-light.svg`)
+/// are drawn. The compatibility `product.svg` always keeps its colours.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LogoStyle {
+    /// A one-tone mask tinted with the theme's mark tone.
+    #[default]
+    Mask,
+    /// The artwork as an image, keeping every colour it was drawn with.
+    Image,
+}
+
+/// How the product's mark is drawn, and the size of its toolbar slot in
+/// logical pixels. [`ProductLogo::DEFAULT`] is a tinted mask at 14 px.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ProductLogo {
+    pub style: LogoStyle,
+    pub size: f32,
+}
+
+impl ProductLogo {
+    pub const DEFAULT: Self = Self {
+        style: LogoStyle::Mask,
+        size: 14.,
+    };
+}
+
+impl Default for ProductLogo {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+impl Global for ProductLogo {}
+
+fn current_logo(cx: &App) -> ProductLogo {
+    cx.try_global::<ProductLogo>().copied().unwrap_or_default()
+}
+
+/// The toolbar slot's side, from the product's configuration.
+pub(crate) fn toolbar_logo_size(cx: &App) -> Pixels {
+    px(current_logo(cx).size)
+}
 
 /// Resolve on every render. Distinct asset paths keep GPUI's image cache valid
 /// across theme changes without changing the registered asset provider.
@@ -18,8 +61,23 @@ pub(crate) fn product_logo(cx: &App, size: Pixels) -> AnyElement {
     logo_element(
         product_logo_path(cx.asset_source().as_ref(), cx),
         cx.theme().mode,
+        current_logo(cx).style,
         size,
     )
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum MarkDrawing {
+    Image,
+    Mask(u32),
+}
+
+fn mark_drawing(path: &str, mode: ThemeMode, style: LogoStyle) -> MarkDrawing {
+    match (path, style, mode) {
+        ("product.svg", _, _) | (_, LogoStyle::Image, _) => MarkDrawing::Image,
+        (_, LogoStyle::Mask, ThemeMode::Dark) => MarkDrawing::Mask(DARK_MARK_TONE),
+        (_, LogoStyle::Mask, ThemeMode::Light) => MarkDrawing::Mask(LIGHT_MARK_TONE),
+    }
 }
 
 /// The optional product-supplied logo keeps its colours and proportions.
@@ -34,18 +92,17 @@ pub(crate) fn organization_logo(cx: &App, size: Pixels) -> Option<AnyElement> {
 }
 
 /// Rasterise themed marks at the slot's device-pixel size. Compatibility
-/// artwork retains its own colours rather than becoming a one-tone mask.
-fn logo_element(path: &'static str, mode: ThemeMode, size: Pixels) -> AnyElement {
-    let tone = match (path, mode) {
-        ("product.svg", _) => return img(path).size(size).into_any_element(),
-        (_, ThemeMode::Dark) => DARK_MARK_TONE,
-        (_, ThemeMode::Light) => LIGHT_MARK_TONE,
-    };
-    svg()
-        .path(path)
-        .size(size)
-        .text_color(rgb(tone))
-        .into_any_element()
+/// artwork, and any mark the product draws as an image, retains its own
+/// colours rather than becoming a one-tone mask.
+fn logo_element(path: &'static str, mode: ThemeMode, style: LogoStyle, size: Pixels) -> AnyElement {
+    match mark_drawing(path, mode, style) {
+        MarkDrawing::Image => img(path).size(size).into_any_element(),
+        MarkDrawing::Mask(tone) => svg()
+            .path(path)
+            .size(size)
+            .text_color(rgb(tone))
+            .into_any_element(),
+    }
 }
 
 fn product_logo_path(assets: &dyn AssetSource, cx: &App) -> &'static str {
@@ -111,9 +168,58 @@ impl AssetSource for Assets {
 
 #[cfg(test)]
 mod tests {
-    use super::{Assets, product_logo_path};
+    use super::{
+        Assets, DARK_MARK_TONE, LIGHT_MARK_TONE, LogoStyle, MarkDrawing, ProductLogo, current_logo,
+        mark_drawing, product_logo_path, toolbar_logo_size,
+    };
     use gpui_kit::component::{Theme, ThemeMode};
-    use gpui_kit::{AssetSource as _, TestAppContext};
+    use gpui_kit::{AssetSource as _, TestAppContext, px};
+
+    #[test]
+    fn default_logo_draws_themed_marks_as_tinted_masks_and_keeps_product_svg_colours() {
+        assert_eq!(ProductLogo::default(), ProductLogo::DEFAULT);
+        assert_eq!(ProductLogo::DEFAULT.style, LogoStyle::Mask);
+        assert_eq!(ProductLogo::DEFAULT.size, 14.);
+        let style = ProductLogo::DEFAULT.style;
+        assert_eq!(
+            mark_drawing("product-dark.svg", ThemeMode::Dark, style),
+            MarkDrawing::Mask(DARK_MARK_TONE)
+        );
+        assert_eq!(
+            mark_drawing("product-light.svg", ThemeMode::Light, style),
+            MarkDrawing::Mask(LIGHT_MARK_TONE)
+        );
+        assert_eq!(
+            mark_drawing("product.svg", ThemeMode::Dark, style),
+            MarkDrawing::Image
+        );
+    }
+
+    #[test]
+    fn image_style_keeps_the_colours_of_every_mark() {
+        for path in ["product.svg", "product-dark.svg", "product-light.svg"] {
+            for mode in [ThemeMode::Dark, ThemeMode::Light] {
+                assert_eq!(
+                    mark_drawing(path, mode, LogoStyle::Image),
+                    MarkDrawing::Image
+                );
+            }
+        }
+    }
+
+    #[gpui_kit::test]
+    fn toolbar_logo_size_follows_the_installed_configuration(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            assert_eq!(current_logo(cx), ProductLogo::DEFAULT);
+            assert_eq!(toolbar_logo_size(cx), px(14.));
+            cx.set_global(ProductLogo {
+                style: LogoStyle::Image,
+                size: 28.,
+            });
+            assert_eq!(current_logo(cx).style, LogoStyle::Image);
+            assert_eq!(toolbar_logo_size(cx), px(28.));
+        });
+    }
 
     #[gpui_kit::test]
     fn product_logo_tracks_theme_changes_with_distinct_cache_paths(cx: &mut TestAppContext) {
