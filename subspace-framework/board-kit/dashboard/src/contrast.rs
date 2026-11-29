@@ -1,7 +1,17 @@
 //! WCAG contrast for text, focus indicators and control outlines after sRGB
-//! alpha compositing. The theme designer and the switch track rule use it.
+//! alpha compositing, and [`legible`], the rule that moves a colour until it
+//! keeps its contrast. The theme designer, the switch tracks and the accent
+//! marks ([`crate::accent`]) use it.
 
-use gpui_kit::{Rgba, component::try_parse_color};
+use gpui_kit::component::{Colorize as _, try_parse_color};
+use gpui_kit::{Hsla, Rgba, black, white};
+
+/// WCAG 1.4.3 contrast for text, and for a glyph beside text.
+pub const TEXT_CONTRAST: f64 = 4.5;
+/// WCAG 1.4.11 contrast for a glyph alone, an outline or a focus ring.
+pub const NON_TEXT_CONTRAST: f64 = 3.0;
+/// Mix steps from a colour (0) to each target colour (all steps).
+const MIX_STEPS: u16 = 40;
 
 // WCAG 2 relative luminance and sRGB transfer-function constants.
 const BLACK_LEVEL: f64 = 0.05;
@@ -15,7 +25,6 @@ const SRGB_SCALE: f64 = 1.055;
 const SRGB_EXPONENT: f64 = 2.4;
 
 /// Composites foreground over an opaque background before measuring contrast.
-// qual:api - theme checks measure page-level pairs with it.
 pub fn ratio(foreground: &str, background: &str) -> Result<f64, String> {
     let background = opaque(parse(background)?)?;
     Ok(contrast(
@@ -67,6 +76,50 @@ pub fn composite(foreground: Rgba, background: Rgba) -> Rgba {
         b: foreground.b * foreground.a + background.b * remaining,
         a: 1.0,
     }
+}
+
+/// `color` when it keeps `ratio` on every one of `backgrounds`, which are
+/// opaque, as composited on screen. Otherwise the first step from `color`
+/// towards `target`, then black, then white, that does; otherwise the step
+/// with the highest worst-case contrast. Pass the theme's strong text colour
+/// as `target`, so a failing colour turns dark grey in a light theme and
+/// near-white in a dark one. A translucent colour also moves towards the
+/// target's opacity.
+pub fn legible(color: Hsla, target: Hsla, backgrounds: &[Rgba], ratio: f64) -> Hsla {
+    let candidates = candidates(color, target);
+    candidates
+        .iter()
+        .copied()
+        .find(|candidate| worst(*candidate, backgrounds) >= ratio)
+        .unwrap_or_else(|| best(&candidates, backgrounds))
+}
+
+/// The lowest contrast of `color` against any of `backgrounds`.
+pub fn worst(color: Hsla, backgrounds: &[Rgba]) -> f64 {
+    backgrounds
+        .iter()
+        .map(|background| ratio_over(color.into(), *background))
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// `color`, then steps from it towards `target`, black and white in turn.
+fn candidates(color: Hsla, target: Hsla) -> Vec<Hsla> {
+    std::iter::once(color)
+        .chain([target, black(), white()].into_iter().flat_map(|goal| {
+            (1..=MIX_STEPS).map(move |step| {
+                color.mix_oklab(goal, 1.0 - f32::from(step) / f32::from(MIX_STEPS))
+            })
+        }))
+        .collect()
+}
+
+/// The candidate with the highest worst-case contrast.
+fn best(candidates: &[Hsla], backgrounds: &[Rgba]) -> Hsla {
+    candidates
+        .iter()
+        .copied()
+        .max_by(|a, b| worst(*a, backgrounds).total_cmp(&worst(*b, backgrounds)))
+        .unwrap_or(black())
 }
 
 fn contrast(foreground: Rgba, background: Rgba) -> f64 {

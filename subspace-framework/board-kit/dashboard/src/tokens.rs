@@ -14,6 +14,7 @@ use crate::density::{
 };
 
 mod controls;
+mod legible;
 mod sizes;
 use sizes::{
     CHILD_INDENT_DEFAULT, CHROME_HEIGHT_DEFAULT, COLUMN_HEADER_HEIGHT_DEFAULT,
@@ -259,7 +260,7 @@ impl Tokens {
         }
     }
 
-    fn with_theme(mut tokens: Self, theme: &Theme) -> Self {
+    pub(crate) fn with_theme(mut tokens: Self, theme: &Theme) -> Self {
         tokens.bg = theme.background;
         tokens.pane = theme.muted;
         tokens.line = theme.border;
@@ -313,7 +314,7 @@ impl Tokens {
         tokens
     }
 
-    fn with_tones(mut tokens: Self, tones: &ThemeTones) -> Self {
+    pub(crate) fn with_tones(mut tokens: Self, tones: &ThemeTones) -> Self {
         for (name, target) in [
             ("accent", &mut tokens.accent),
             ("red", &mut tokens.red),

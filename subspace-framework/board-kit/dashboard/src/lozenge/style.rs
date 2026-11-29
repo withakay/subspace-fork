@@ -4,23 +4,21 @@
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{BoxShadow, Hsla, InteractiveElement, Rgba, Styled, px};
 
-use crate::contrast::composite;
-use crate::toggle::track::legible_at;
+use crate::accent::Mark;
+use crate::contrast::{TEXT_CONTRAST, composite};
 use crate::tokens::Tokens;
 
 /// The fill of a chosen lozenge: the accent, faint, as on the current
 /// Space's tab in the app's top bar (`glass::accent_material`).
 const CHOSEN_FILL: f32 = 0.12;
-/// WCAG 1.4.3 contrast for the chosen lozenge's label.
-const LABEL_CONTRAST: f64 = 4.5;
 /// The keyboard focus ring's width, inside the 1 px outline.
 const FOCUS_RING_PX: f32 = 2.;
 
 /// How a chosen segment is marked: an accent-tinted fill and accent text
 /// and glyph, as the current Space is in the top bar. The outline does not
 /// change. The theme's accent is used as it is where it keeps 4.5:1 on the
-/// fill; otherwise it moves towards the theme's text colour until it does,
-/// as switch tracks do.
+/// fill; otherwise it moves towards the theme's strong text colour until it
+/// does ([`label_mark`], [`crate::accent`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Chosen {
     pub(crate) fill: Hsla,
@@ -37,11 +35,23 @@ pub(crate) fn surfaces(tokens: &Tokens) -> [Rgba; 4] {
 
 pub(crate) fn chosen_colours(tokens: &Tokens) -> Chosen {
     let fill = tokens.accent.opacity(CHOSEN_FILL);
-    let filled = surfaces(tokens).map(|surface| composite(fill.into(), surface));
     Chosen {
         fill,
-        label: legible_at(tokens.accent, tokens.fg, &filled, LABEL_CONTRAST),
+        label: label_mark(tokens).drawn(),
     }
+}
+
+/// The chosen segment's label and glyph on its fill over each surface.
+pub(crate) fn label_mark(tokens: &Tokens) -> Mark {
+    let fill = tokens.accent.opacity(CHOSEN_FILL);
+    let filled = surfaces(tokens).map(|surface| composite(fill.into(), surface));
+    Mark::new(
+        "chosen lozenge label",
+        tokens.accent,
+        filled.to_vec(),
+        TEXT_CONTRAST,
+        tokens,
+    )
 }
 
 /// Where a segment sits in its group: the first has the pill's rounded

@@ -67,7 +67,9 @@ pub(super) fn fill(group: SharedString, selected: bool, focused: bool, tokens: &
         .when(!selected, |fill| {
             fill.group_hover(group, |style| style.bg(tokens.hair))
         })
-        .when(focused, |fill| fill.border_1().border_color(tokens.accent))
+        .when(focused, |fill| {
+            fill.border_1().border_color(tokens.accent_outline())
+        })
 }
 
 /// A row's count, in the monospace family when it is a number, so counts

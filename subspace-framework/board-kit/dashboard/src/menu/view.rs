@@ -47,7 +47,7 @@ impl Menu {
         match (option.starred, option.icon.clone()) {
             (Some(starred), _) => {
                 let (icon, color) = match starred {
-                    true => (IconName::StarFill, tokens.accent),
+                    true => (IconName::StarFill, tokens.accent_text()),
                     false => (IconName::Star, tokens.muted),
                 };
                 slot.child(Icon::from(icon).xsmall().text_color(color))
@@ -84,7 +84,7 @@ impl Menu {
             .child(Self::icon_slot(tokens, option))
             .child(truncated::text(("menu-option", position), option.label.clone()).flex_1())
             .when(option.checked, |row| {
-                row.child(div().text_color(tokens.accent).child("✓"))
+                row.child(div().text_color(tokens.accent_text()).child("✓"))
             })
             .when(row.shows_badge(), |el| {
                 el.child(Self::badge(tokens, position))

@@ -8,7 +8,7 @@ mod size;
 #[cfg(test)]
 mod tests;
 
-pub use quiet::{Paint, glyph_latch, paint};
+pub use quiet::{Paint, glyph_latch, glyph_latch_mark, latched_mark, paint};
 pub use size::{IconButtonSize, Metrics};
 
 pub const PREFERENCE_KEY: &str = "app.icon-button-size";

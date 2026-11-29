@@ -189,6 +189,18 @@ controls, including the gap after **Add a Space**.
     `list::detail_actions`, and say what Refresh reads with
     `ListDashboard::refresh_detail`. The inspector resizes as the detail
     panel does: at least 320 px and at most 75 % of the window.
+14. **Accent text stays legible.** Accent text, and a glyph beside text,
+    keeps 4.5:1 against its actual background: the tint over the surface
+    it sits on. A glyph alone, an outline or a focus ring keeps 3:1. A
+    theme's accent can fail this, as a yellow accent does on light
+    surfaces, so the Framework moves a failing accent towards the theme's
+    strong text colour until it passes: dark grey in a light theme, near
+    white in a dark one. The shared components already do this. Draw
+    accent text in `tokens.accent_text()` and an accent outline in
+    `tokens.accent_outline()`, never in `tokens.accent`; for a colour on
+    your own tint, use `tokens.legible(colour, &backgrounds, ratio)` with
+    `tokens.backdrop(&[surface, tint])`. `accent::marks` lists the marks
+    the theme lint measures.
 
 ### Inspector tabs
 
@@ -606,6 +618,9 @@ A reviewer ticks:
 - [ ] A detail panel or inspector uses the shared detail header: kind and
       a readable subtitle (no bare UUID), previous and next, Refresh, Open
       ↗ and Close, and it resizes as the other detail views do.
+- [ ] Accent text, the current Space's capsule and every chosen or latched
+      mark read clearly in the light and the dark theme: no accent text on a
+      pale tint of itself.
 - [ ] Selection shows through the row's fill or the tab's surface, with no
       leading bar or accent edge.
 - [ ] The Space's name in the navigator takes the accent, and section

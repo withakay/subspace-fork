@@ -27,7 +27,7 @@ mod style;
 pub use style::Ends;
 #[cfg(test)]
 pub(crate) use style::surfaces;
-pub(crate) use style::{Chosen, Look, chosen_colours, segment_style};
+pub(crate) use style::{Chosen, Look, chosen_colours, label_mark, segment_style};
 
 /// The handler a group calls with the index of the lozenge chosen.
 type SelectHandler = Rc<dyn Fn(&usize, &mut Window, &mut App)>;

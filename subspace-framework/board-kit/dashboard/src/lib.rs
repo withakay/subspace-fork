@@ -11,6 +11,7 @@
 //! Dashboards that show grouped rows with a detail panel implement
 //! [`ListDashboard`] too and render with [`list::render`].
 
+pub mod accent;
 pub mod action;
 pub mod activity_mark;
 pub mod alerts;

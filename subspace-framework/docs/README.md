@@ -147,3 +147,5 @@ If you want to build a Space or know what the Framework offers one, read
   `gpu_view::GpuView` behind the `gpu-view` feature.
 - [Quiet refresh and one detail header](changes/quiet-refresh-detail-header/README.md):
   `refresh::Refreshing` and the shared detail header.
+- [Legible accent](changes/legible-accent/README.md):
+  `contrast::legible`, the accent marks and the bundled theme lint.
