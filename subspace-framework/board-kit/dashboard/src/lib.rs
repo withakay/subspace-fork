@@ -39,6 +39,8 @@ pub mod fields;
 pub mod find_in_page;
 pub mod github_sign_in;
 pub mod glass;
+#[cfg(feature = "gpu-view")]
+pub mod gpu_view;
 pub mod help;
 pub mod html;
 pub mod icon_button;
