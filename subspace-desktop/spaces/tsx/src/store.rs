@@ -102,6 +102,13 @@ pub(super) fn verify(
     let package = trust(paths, roots)?
         .verify(bytes, SOURCE_ONLY)
         .map_err(|error| error.to_string())?;
+    // Drafts own the `draft.` app IDs, with their storage and grants.
+    if package.app.id.starts_with(crate::drafts::APP_ID_PREFIX) {
+        return Err(format!(
+            "{} uses an app ID reserved for unsigned drafts.",
+            package.app.id
+        ));
+    }
     let bundle = source_bundle(&package)?;
     let assets = unpack(paths, &package)?;
     let install = installs
@@ -192,6 +199,7 @@ mod paths;
 pub(crate) use paths::Paths;
 #[path = "store/installs.rs"]
 mod installs;
+pub(crate) use installs::new_install as new_install_id;
 #[path = "store/removal.rs"]
 mod removal;
 pub(crate) use removal::{removal, remove};

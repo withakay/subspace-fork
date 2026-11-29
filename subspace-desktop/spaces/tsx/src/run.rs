@@ -1,6 +1,7 @@
-//! Runs one verified package in an nsh `AppView`: the grant set on its
-//! bundle, the host channel answering the granted tiers, the Subspace
-//! theme, and fatal errors reported back to the Space as they happen.
+//! Runs one verified package, or one built draft, in an nsh `AppView`: the
+//! grant set on its bundle, the host channel answering the granted tiers,
+//! the Subspace theme, and errors reported back to the Space as they
+//! happen.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -15,11 +16,70 @@ use serde_json::json;
 use subspace_framework::dashboard::{Tokens, workspace};
 use subspace_tsx_system::Tier;
 
+use crate::drafts::Draft;
+use crate::grant::Identity;
 use crate::host::{self, Watch};
 use crate::store::{Paths, Verified};
+use crate::toolchain::Built;
+
+/// What to run: a signed package as verified, or a draft as built.
+pub(crate) struct Launch {
+    pub(crate) title: String,
+    pub(crate) identity: Identity,
+    /// The hash of what runs: a changed package or bundle restarts.
+    pub(crate) sha256: String,
+    pub(crate) bundle: nsh_engine::Bundle,
+    pub(crate) assets: Option<std::path::PathBuf>,
+    /// Gets the text of every error of the app, such as a draft's log.
+    pub(crate) on_error: Option<Rc<dyn Fn(&str)>>,
+}
+
+impl Launch {
+    // qual:allow(dry, boilerplate) reason: "The verified package stays in the store, which accepts it after a launch; the launch takes its own copy of what it runs."
+    pub(crate) fn package(verified: &Verified) -> Self {
+        Self {
+            title: verified.name.clone(),
+            identity: verified.identity.clone(),
+            sha256: verified.sha256.clone(),
+            bundle: verified.bundle.clone(),
+            assets: Some(verified.assets.clone()),
+            on_error: None,
+        }
+    }
+
+    /// A draft's bundle, from its JS source, declaring only the host names
+    /// in its manifest: whatever else its build asks for, it gets nothing.
+    pub(crate) fn draft(draft: &Draft, built: Built) -> Result<Self, String> {
+        let names: Vec<&str> = draft
+            .identity
+            .declared
+            .iter()
+            .map(|tier| tier.host_name())
+            .collect();
+        let mut bundle = nsh_engine::Bundle::source(built.source.clone());
+        bundle.source_map = built.source_map.map(Into::into);
+        bundle.app_id = Some(draft.identity.app_id.clone());
+        bundle.policy.declared = Some(nsh_engine::parse_capabilities(
+            &json!({ "host": names }).to_string(),
+        )?);
+        let log = draft.clone();
+        Ok(Self {
+            title: draft.title.clone(),
+            identity: draft.identity.clone(),
+            sha256: built.sha256,
+            bundle,
+            assets: None,
+            on_error: Some(Rc::new(move |text: &str| {
+                crate::toolchain::append_runtime(&log, text)
+            })),
+        })
+    }
+}
 
 /// A package running in the content pane.
 pub(crate) struct Running {
+    /// The app it runs.
+    pub(crate) app_id: String,
     /// The package hash it runs.
     pub(crate) sha256: String,
     pub(crate) view: Entity<AppView>,
@@ -32,27 +92,31 @@ pub(crate) struct Running {
 
 static UI_SETS: Once = Once::new();
 
-/// Starts `verified` with only `granted`.
+/// Starts `launch` with only `granted`.
 pub(crate) fn start(
-    verified: &Verified,
+    launch: Launch,
     granted: Vec<Tier>,
     paths: &Paths,
     window: &mut Window,
     cx: &mut Context<TsxSpaces>,
 ) -> Result<Running, String> {
     UI_SETS.call_once(|| nsh_platform_gpui::set_ui_sets(vec![nsh_base::registry()]));
-    let bundle = granted_bundle(verified, &granted)?;
+    let bundle = granted_bundle(&launch.bundle, &granted)?;
     let channel = HostChannel::default();
     host::hub(cx).serve(&channel, &granted);
-    let options = options(verified, paths, &channel);
+    let options = options(&launch, paths, &channel);
     let view = cx.new(|cx| AppView::new(options, window, cx));
     let failure = Rc::new(RefCell::new(None));
     let slot = failure.clone();
     let space = cx.entity().downgrade();
     let async_cx = cx.to_async();
-    let assets = verified.assets.clone();
+    let assets = launch.assets.clone();
+    let on_error = launch.on_error.clone();
     view.update(cx, |view, _| {
         view.on_app_error(move |error| {
+            if let Some(on_error) = &on_error {
+                on_error(&error.to_string());
+            }
             if error.is_fatal() {
                 *slot.borrow_mut() = Some(error.to_string());
                 // Redraw the Space once the engine's callback has returned.
@@ -62,11 +126,14 @@ pub(crate) fn start(
                     .detach();
             }
         });
-        view.set_asset_base(Some(AssetBase::Directory(assets)));
+        if let Some(assets) = assets {
+            view.set_asset_base(Some(AssetBase::Directory(assets)));
+        }
         view.load(NshApp::Js(bundle));
     });
     let running = Running {
-        sha256: verified.sha256.clone(),
+        app_id: launch.identity.app_id.clone(),
+        sha256: launch.sha256.clone(),
         view,
         granted,
         channel,
@@ -80,13 +147,13 @@ pub(crate) fn start(
 /// An embedded view of the package: its own storage folder, this host
 /// channel, the default limits.
 // qual:allow(dry, boilerplate) reason: "nsh's options own their strings; the copies are three short values per start."
-fn options(verified: &Verified, paths: &Paths, channel: &HostChannel) -> AppOptions {
-    let app_id = &verified.identity.app_id;
+fn options(launch: &Launch, paths: &Paths, channel: &HostChannel) -> AppOptions {
+    let app_id = &launch.identity.app_id;
     AppOptions {
         inline_root: true,
         app_id: app_id.clone(),
-        title: verified.name.clone(),
-        data_dir: Some(paths.data(app_id, &verified.identity.key_id)),
+        title: launch.title.clone(),
+        data_dir: Some(paths.data(app_id, &launch.identity.key_id)),
         host: channel.clone(),
         ..AppOptions::default()
     }
@@ -94,10 +161,13 @@ fn options(verified: &Verified, paths: &Paths, channel: &HostChannel) -> AppOpti
 
 /// The package's bundle with an explicit grant: the granted host names and
 /// nothing else, so a package without a declaration gets no more.
-fn granted_bundle(verified: &Verified, granted: &[Tier]) -> Result<nsh_engine::Bundle, String> {
+fn granted_bundle(
+    bundle: &nsh_engine::Bundle,
+    granted: &[Tier],
+) -> Result<nsh_engine::Bundle, String> {
     let names: Vec<&str> = granted.iter().map(|tier| tier.host_name()).collect();
     let capabilities = nsh_engine::parse_capabilities(&json!({ "host": names }).to_string())?;
-    let mut bundle = verified.bundle.clone();
+    let mut bundle = bundle.clone();
     bundle.policy.granted = Some(capabilities);
     Ok(bundle)
 }
@@ -160,9 +230,9 @@ mod tests {
         let source = folder.path().join("app.nshpkg");
         std::fs::write(&source, package(&signer, "dev.example.app", 1, false)).unwrap();
         let verified = install(&paths, std::slice::from_ref(&signer.root), &source).unwrap();
-        let none = granted_bundle(&verified, &[]).unwrap();
+        let none = granted_bundle(&verified.bundle, &[]).unwrap();
         assert!(none.policy.granted.unwrap().host.is_empty());
-        let some = granted_bundle(&verified, &[Tier::Metrics, Tier::Facts]).unwrap();
+        let some = granted_bundle(&verified.bundle, &[Tier::Metrics, Tier::Facts]).unwrap();
         assert_eq!(
             some.policy.granted.unwrap().host,
             ["subspace.system.metrics", "subspace.system.facts"]

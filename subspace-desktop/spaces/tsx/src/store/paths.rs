@@ -40,6 +40,11 @@ impl Paths {
         self.root.join("installs.json")
     }
 
+    /// The unsigned drafts of developer mode, one nsh project per folder.
+    pub(crate) fn drafts(&self) -> PathBuf {
+        self.root.join("drafts")
+    }
+
     /// What Settings shows, written after each verification.
     pub(crate) fn inventory(&self) -> PathBuf {
         self.root.join("inventory.json")
