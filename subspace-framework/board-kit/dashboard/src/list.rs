@@ -541,6 +541,19 @@ pub trait ListDashboard: Dashboard {
         None
     }
 
+    /// The failed state's own actions, before Retry (and Configure when no
+    /// rows show), such as a sign-in that ends the failure. The first leads,
+    /// and Retry steps back to neutral. None by default.
+    fn failed_actions(&self, _cx: &mut Context<Self>) -> Vec<AnyElement> {
+        Vec::new()
+    }
+
+    /// A line under the failed state, such as the progress of a sign-in that
+    /// one of [`ListDashboard::failed_actions`] started. None by default.
+    fn failed_note(&self, _tokens: &crate::Tokens, _cx: &mut Context<Self>) -> Option<AnyElement> {
+        None
+    }
+
     /// More panel content under the sections of row `key`, such as a
     /// composer.
     fn panel_extra(&self, _key: &str, _cx: &App) -> Option<AnyElement> {
