@@ -38,6 +38,8 @@ If you want to build a Space or know what the Framework offers one, read
   Space's in-app guide.
 - [Features and experiments](feature-flags.md): board enablement, experiment
   registration, graduation and removal.
+- [Settings editors](settings.md): per-Space files and shell-owned secret
+  drafts.
 
 ## Shared UI
 
@@ -68,6 +70,8 @@ If you want to build a Space or know what the Framework offers one, read
 
 - [Agent chat](agent-chat.md): the chat pane, engines, sessions, approvals and
   canvases.
+- [Copilot cloud tasks](copilot-cloud-tasks.md): app-owned subject kinds,
+  private task references, dispatch state and GitHub evidence reads.
 - [Pi chat engine](pi-chat.md): setup, tool permissions and limits.
 - [ACP agent chat engine](acp-chat.md): OpenCode, Claude Code, Codex, Gemini CLI
   and custom agents over ACP.
@@ -85,6 +89,9 @@ If you want to build a Space or know what the Framework offers one, read
 - [Embedded fonts](changes/bundled-fonts/README.md): `ProductBuild::fonts`,
   registration before the theme, and automatic choices that keep the
   platform's fonts.
+- [Font role family lists](changes/font-role-family-lists/README.md): a
+  theme's font role names a comma-separated list, and the first installed
+  family wins.
 - [Selectable text in find in page](changes/gpui-text-patch/README.md): native
   range highlights, reveal and Markdown link context actions.
 - [Restart after an update](changes/restart-after-update/README.md): About and Settings restart routing and regression coverage.
@@ -116,3 +123,35 @@ If you want to build a Space or know what the Framework offers one, read
   `Service::set_hidden` and `Service::shows`, asked while every search
   selects candidates, by related items and citation reads, and by the Search
   view before it shows a result.
+- [Text skeleton](changes/text-skeleton/README.md):
+  `feedback::text_skeleton`, placeholder lines for prose that is still loading.
+- [Failed-state actions for list Spaces](changes/list-failed-actions/README.md):
+  `ListDashboard::failed_actions` and `failed_note` before Retry.
+- [An app's default chat engine](changes/default-chat-engine/README.md):
+  `core::config::configure_default_chat_engine` for configs that name none.
+- [App-owned Copilot task subjects](changes/copilot-task-subjects/README.md):
+  registered subject kinds and tasks started for them.
+- [Space secrets in the per-Space settings file](changes/space-secret-settings/README.md):
+  declared secret keys and the Settings secret field.
+- [Product mark colours and size](changes/product-logo/README.md):
+  `ProductBuild::logo`, `ProductLogo` and `LogoStyle`.
+- [Navigator at the top](changes/navigator-position-top/README.md):
+  Settings › Layout › Navigator position and `lozenge::LozengeGroup`.
+- [Segmented lozenges and collapsible detail lists](changes/segmented-lozenges-detail-lists/README.md):
+  joined lozenge segments and `detail_list::DetailList`.
+- [PRs state pill, arrow keys and full detail](changes/prs-state-pill/README.md):
+  `Pill::state`, `prop_pill`, `glyph_slot` and the PRs Space.
+- [Copilot task queue](changes/copilot-task-queue/README.md):
+  `core::copilot_task_queue` and the Copilot Agents Queue view.
+- [GPU content in a Space](changes/gpu-view/README.md):
+  `gpu_view::GpuView` behind the `gpu-view` feature.
+- [Quiet refresh and one detail header](changes/quiet-refresh-detail-header/README.md):
+  `refresh::Refreshing` and the shared detail header.
+- [Legible accent](changes/legible-accent/README.md):
+  `contrast::legible`, the accent marks and the bundled theme lint.
+- [Log view virtualisation](changes/log-view-virtualisation/README.md):
+  only the log rows in and near the viewport are built.
+- [Agent tool-call log](changes/agent-tool-call-log/README.md):
+  one bounded `agent.tools` record for each tool call.
+- [Web Space installs from large repositories](changes/web-large-repo-install/README.md):
+  the download cap and the pinned sparse checkout.

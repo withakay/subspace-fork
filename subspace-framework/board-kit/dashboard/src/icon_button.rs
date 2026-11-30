@@ -8,7 +8,7 @@ mod size;
 #[cfg(test)]
 mod tests;
 
-pub use quiet::{Paint, glyph_latch, paint};
+pub use quiet::{Paint, glyph_latch, glyph_latch_mark, latched_mark, paint};
 pub use size::{IconButtonSize, Metrics};
 
 pub const PREFERENCE_KEY: &str = "app.icon-button-size";
@@ -61,6 +61,8 @@ pub struct IconButton {
     icon: Option<Icon>,
     label: Option<SharedString>,
     loading: bool,
+    /// While loading, the button's own glyph turns instead of a spinner.
+    spins_glyph: bool,
     disabled: bool,
     focus_on_click: bool,
     role: ButtonRole,
@@ -97,6 +99,7 @@ impl IconButton {
             icon: None,
             label: None,
             loading: false,
+            spins_glyph: false,
             disabled: false,
             focus_on_click: false,
             role: ButtonRole::default(),
@@ -124,6 +127,13 @@ impl IconButton {
 
     pub fn loading(mut self, loading: bool) -> Self {
         self.loading = loading;
+        self
+    }
+
+    /// While loading, turn the button's own glyph, such as Refresh's two
+    /// arrows, in place of the spinner.
+    pub fn spins_glyph(mut self) -> Self {
+        self.spins_glyph = true;
         self
     }
 
@@ -249,6 +259,7 @@ impl IconButton {
                 icon: self.icon,
                 label: self.label,
                 loading: self.loading,
+                spins_glyph: self.spins_glyph,
                 children: self.children,
                 hover_glyph,
                 glyph,

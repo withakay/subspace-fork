@@ -6,16 +6,21 @@ use std::sync::Arc;
 
 use gpui_kit::{AppContext as _, Context};
 use subspace_framework::client_github::Client as GithubClient;
-use subspace_framework::client_github::PinnedWork;
-use subspace_framework::client_github::copilot_agent_sessions::{self, SessionLog};
-use subspace_framework::core::http::{Error, status};
+use subspace_framework::client_github::copilot_agent_sessions::SessionLog;
+use subspace_framework::core::http::Error;
 use subspace_framework::core::task_state::is_active;
-use subspace_framework::dashboard::{full_text, full_text_service, prefs};
+use subspace_framework::dashboard::{full_text, full_text_service, prefs, refresh};
 
 use crate::CopilotAgents;
 use crate::actions::say;
 use crate::load::{ACCOUNT_CHANGED, WorkIdentity};
 use crate::logs::{self, LogState, OpenLog};
+
+mod source;
+pub(crate) use source::BoundLog;
+use source::fetch_bound;
+#[cfg(test)]
+use source::{LogSource, read_pinned};
 
 /// The search board this Space's session logs are indexed in.
 const BOARD: &str = "github-copilot-agents";
@@ -150,28 +155,38 @@ impl CopilotAgents {
             return;
         };
         let mut reload = false;
-        match loaded {
+        let changed = match loaded {
             Ok((log, fresh, identity)) if shows(shown.as_ref(), &identity) => {
                 let key = logs::account_key(&identity.account_id, &open.cache_key);
                 let text = fresh.then(|| logs::encode(&key, &log)).flatten();
-                open.state = LogState::Ready(log);
                 if let Some(text) = text {
                     prefs::write_cache(logs::CACHE_FILE, text, cx);
                 }
+                refresh::set_if_changed(&mut open.state, LogState::Ready(log))
             }
             Ok(_) => {
                 open.state = LogState::Unavailable;
                 reload = true;
+                true
+            }
+            // The quiet refresh rule: a failed refresh keeps a shown log.
+            Err(error) if matches!(open.state, LogState::Ready(_)) => {
+                reload = error.to_string() == ACCOUNT_CHANGED;
+                reload
             }
             Err(error) => {
                 open.state = LogState::Unavailable;
                 reload = error.to_string() == ACCOUNT_CHANGED;
+                true
             }
-        }
+        };
         if reload {
+            open.state = LogState::Unavailable;
             self.load_all(cx);
         }
-        cx.notify();
+        if changed {
+            cx.notify();
+        }
     }
 
     /// The watcher's round: an open log of a running task is read again, so
@@ -318,71 +333,6 @@ fn prefetch<K, T>(
     };
     index(&ticket, &fetch()?)
 }
-
-/// A log, whether it came from the API and is worth caching, and the work
-/// account it was read as.
-pub(crate) type BoundLog = (SessionLog, bool, WorkIdentity);
-
-/// What a log read needs of the work credential it is pinned to.
-trait LogSource {
-    /// The account GitHub verified the credential belongs to.
-    fn identity(&self) -> WorkIdentity;
-    /// The session's log, read with that credential.
-    fn session_log(&self, session_id: &str) -> Result<SessionLog, Error>;
-}
-
-impl LogSource for PinnedWork<'_> {
-    fn identity(&self) -> WorkIdentity {
-        WorkIdentity::of(self)
-    }
-
-    fn session_log(&self, session_id: &str) -> Result<SessionLog, Error> {
-        self.copilot_agent_session_log(session_id, copilot_agent_sessions::MAX_LOG_BYTES)
-    }
-}
-
-/// One log read pinned to one work credential ([`GithubClient::pin_work`]):
-/// the account is looked up once, or not at all when this credential was
-/// verified earlier this run, and the cache lookup, the API read and the
-/// account the answer is cached and indexed under are all that
-/// credential's.
-fn fetch_bound(
-    client: &GithubClient,
-    expected: Option<&WorkIdentity>,
-    session_id: &str,
-    cache_key: Option<&str>,
-) -> Result<BoundLog, Error> {
-    let work = client.pin_work()?;
-    read_pinned(&work, expected, session_id, cache_key, logs::cached)
-}
-
-/// One log read as `work`'s account: refused when that is not the account
-/// the Space shows (`expected`), else the cache file when `cache_key` is
-/// given and holds this session as read by that account, with no request,
-/// else the Copilot API. The flag says the answer came from the API and is
-/// worth caching.
-fn read_pinned(
-    work: &impl LogSource,
-    expected: Option<&WorkIdentity>,
-    session_id: &str,
-    cache_key: Option<&str>,
-    cached: impl FnOnce(&str) -> Option<SessionLog>,
-) -> Result<BoundLog, Error> {
-    let identity = work.identity();
-    if !shows(expected, &identity) {
-        return Err(Error::Status {
-            status: status::BAD_GATEWAY,
-            message: ACCOUNT_CHANGED.into(),
-        });
-    }
-    let hit = cache_key.and_then(|key| cached(&logs::account_key(&identity.account_id, key)));
-    if let Some(log) = hit {
-        return Ok((log, false, identity));
-    }
-    let log = work.session_log(session_id)?;
-    Ok((log, cache_key.is_some(), identity))
-}
-
 #[cfg(test)]
 mod tests {
     use std::cell::{Cell, RefCell};

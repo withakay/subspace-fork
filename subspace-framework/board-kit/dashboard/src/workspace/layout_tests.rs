@@ -88,7 +88,7 @@ fn the_docks_keep_their_widths_while_there_is_room(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_docks_yield_so_the_pane_keeps_its_least_width(cx: &mut TestAppContext) {
-    // Narrower than the docks' least widths (180 + 260 px) plus the pane's.
+    // Narrower than the docks' least widths (180 + 320 px) plus the pane's.
     let (frame, _) = frame(560., cx);
     assert_tiled(&frame);
     assert!(width(frame.pane) + TOLERANCE_PX >= PANE_MIN_WIDTH_PX);

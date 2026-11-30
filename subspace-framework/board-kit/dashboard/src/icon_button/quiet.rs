@@ -4,9 +4,11 @@
 
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::{Colorize as _, Selectable as _};
-use gpui_kit::{App, Hsla, Styled as _, transparent_black};
+use gpui_kit::{App, Hsla, Rgba, Styled as _, transparent_black};
 
 use crate::Tokens;
+use crate::accent::Mark;
+use crate::contrast::TEXT_CONTRAST;
 use crate::glass::{CONTROL_PRESSED, CONTROL_REST, EDGE};
 use crate::tokens::{ButtonFinish, ToolbarLook};
 
@@ -46,10 +48,13 @@ pub struct Paint {
 /// the state reads without hovering and not by colour alone; glass is lit
 /// glass.
 pub fn paint(look: ToolbarLook, on: bool, tokens: &Tokens, glyph: Hsla) -> Paint {
-    let stronger = |tone: Hsla, factor: f32| tone.alpha(tone.a * factor);
     let clear = transparent_black();
     let flat_on = on && look.hover == ButtonFinish::Flat;
-    let on_glyph = tokens.accent.mix_oklab(tokens.fg_strong, ON_GLYPH_MIX);
+    let on_glyph = if flat_on {
+        latched_mark(tokens).drawn()
+    } else {
+        glyph
+    };
     let (rest, edge) = match (flat_on, look.rest) {
         (true, _) => (tokens.button_on, clear),
         (false, ButtonFinish::Flat) => (clear, clear),
@@ -59,10 +64,7 @@ pub fn paint(look: ToolbarLook, on: bool, tokens: &Tokens, glyph: Hsla) -> Paint
         ),
     };
     let (hover, pressed) = match (flat_on, look.hover) {
-        (true, _) => (
-            stronger(tokens.button_on, ON_HOVER),
-            stronger(tokens.button_on, PRESSED),
-        ),
+        (true, _) => latched_fills(tokens),
         (false, ButtonFinish::Flat) => {
             (tokens.button_hover, stronger(tokens.button_hover, PRESSED))
         }
@@ -76,24 +78,78 @@ pub fn paint(look: ToolbarLook, on: bool, tokens: &Tokens, glyph: Hsla) -> Paint
         rims: !flat_on && look.rest == ButtonFinish::Glass,
         hover,
         pressed,
-        glyph: if flat_on { on_glyph } else { glyph },
+        glyph: on_glyph,
         hover_glyph: if flat_on { on_glyph } else { tokens.fg_strong },
         lit: on && look.hover == ButtonFinish::Glass,
     }
 }
 
+fn stronger(tone: Hsla, factor: f32) -> Hsla {
+    tone.alpha(tone.a * factor)
+}
+
+/// A latched flat button's fills under the pointer and while pressed.
+fn latched_fills(tokens: &Tokens) -> (Hsla, Hsla) {
+    (
+        stronger(tokens.button_on, ON_HOVER),
+        stronger(tokens.button_on, PRESSED),
+    )
+}
+
+/// The surfaces a toolbar sits on: the top bar, the window, a pane and a
+/// sidebar.
+fn toolbar_surfaces(tokens: &Tokens) -> [Hsla; 4] {
+    [tokens.chrome, tokens.bg, tokens.pane, tokens.sidebar]
+}
+
+/// Each of `fills` over each toolbar surface.
+fn on_toolbars(tokens: &Tokens, fills: [Hsla; 3]) -> Vec<Rgba> {
+    toolbar_surfaces(tokens)
+        .iter()
+        .flat_map(|surface| fills.map(|fill| tokens.backdrop(&[*surface, fill])))
+        .collect()
+}
+
+/// A latched flat button's glyph and text on its fills: the accent mixed
+/// halfway with the strong text colour, darker or lighter still where that
+/// is below 4.5:1.
+pub fn latched_mark(tokens: &Tokens) -> Mark {
+    let (hover, pressed) = latched_fills(tokens);
+    Mark::new(
+        "latched button glyph",
+        tokens.accent.mix_oklab(tokens.fg_strong, ON_GLYPH_MIX),
+        on_toolbars(tokens, [tokens.button_on, hover, pressed]),
+        TEXT_CONTRAST,
+        tokens,
+    )
+}
+
+/// A glyph latch's accent glyph and text on the fills of a button that is
+/// off in `look`.
+pub fn glyph_latch_mark(tokens: &Tokens, look: ToolbarLook) -> Mark {
+    let off = paint(look, false, tokens, tokens.fg);
+    Mark::new(
+        "glyph latch",
+        tokens.accent,
+        on_toolbars(tokens, [off.rest, off.hover, off.pressed]),
+        TEXT_CONTRAST,
+        tokens,
+    )
+}
+
 /// The paint of a glyph latch ([`super::IconButton::latched_glyph`]): the
 /// finishes of a button that is off, with the glyph and text in the accent
-/// colour while it is on. No fill marks the state, so a pair of them at a
-/// toolbar's ends stays quiet.
+/// colour while it is on ([`glyph_latch_mark`]). No fill marks the state, so
+/// a pair of them at a toolbar's ends stays quiet.
 pub fn glyph_latch(look: ToolbarLook, on: bool, tokens: &Tokens, glyph: Hsla) -> Paint {
     let off = paint(look, false, tokens, glyph);
     if !on {
         return off;
     }
+    let accent = glyph_latch_mark(tokens, look).drawn();
     Paint {
-        glyph: tokens.accent,
-        hover_glyph: tokens.accent,
+        glyph: accent,
+        hover_glyph: accent,
         ..off
     }
 }

@@ -176,7 +176,7 @@ impl Dashboard for Actions {
     }
 
     fn busy(&self, _cx: &App) -> bool {
-        !self.fetch.is_idle()
+        !self.fetch.is_idle() || self.reading.is_some()
     }
 
     fn status(&self, _cx: &App) -> Option<SharedString> {

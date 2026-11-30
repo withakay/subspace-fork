@@ -23,9 +23,13 @@ that fold or unfold dashboard row groups. It controls the installed font
 family, size, bold and italic style. These choices do not style the group's
 chevron, icons, counters or body rows.
 
-If a requested family is absent, the application reports the missing role and
-uses an installed fallback. Old single-font preferences still apply until you
-save independent font choices.
+A theme can name one family for a role or a comma-separated list, as in CSS
+`font-family`. The role uses the first installed family in the list, so a
+theme can ask for a family some machines lack and name the family to use on
+those machines, often one the app embeds. Spaces around each family and empty
+entries are ignored. If no requested family is installed, the application
+reports the missing role, names the list, and uses an installed fallback. Old
+single-font preferences still apply until you save independent font choices.
 
 In **Settings > Appearance**, each font role has a size field with a pixel
 value and minus/plus buttons. Sizes change in 0.5 px steps. Headings accept 10
@@ -38,6 +42,22 @@ Changes preview in the live window. **Save** keeps the sizes for the next launch
 without a restart. **Cancel**, Esc or closing Settings restores the previous
 appearance. Sizes also appear under Typography in the theme designer and are
 included in its exported theme JSON.
+
+## Product mark
+
+The toolbar's product mark is the app's `product.svg`, or its
+`product-dark.svg` and `product-light.svg` for the active theme. The app sets
+how it is drawn and its toolbar size in `ProductBuild::logo`, a `ProductLogo`
+with a `style` and a `size` in logical pixels:
+
+| Value | Draws |
+| --- | --- |
+| `ProductLogo::DEFAULT` | Themed marks as a one-tone mask tinted for the theme, at 14 px. `product.svg` keeps its own colours. |
+| `ProductLogo { style: LogoStyle::Image, size: 28. }` | Every mark as an image, keeping the colours it was drawn with, at 28 px. A theme still chooses between the dark and light files. |
+
+The toolbar row grows to hold a mark taller than its usual height, and the
+second row of board controls stays aligned under the mark. About draws the
+mark in the same style at its own size.
 
 ## Embedded fonts
 

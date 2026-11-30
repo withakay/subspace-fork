@@ -14,6 +14,7 @@ use std::fs;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
+use subspace_agent_tools::call_log::{CallLog, Caller, Outcome, dispatch};
 use subspace_agent_tools::{Approval, CallMonitor, Invocation};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, Command as ProcessCommand};
@@ -388,6 +389,7 @@ impl PiActor {
             self.decisions.cancel(id);
             chat.stop().await;
         }
+        self.events.forget_tools(id);
         self.cancellations.remove(&id);
         self.order.retain(|open| *open != id);
         if self.active == id {
@@ -412,6 +414,7 @@ impl PiActor {
         let Some(chat) = self.chats.get_mut(&id) else {
             return;
         };
+        self.events.observe_pi_tools(id, &record, &self.tools);
         let result = chat.receive(&record, &self.events).await;
         let startup_failed = result.is_err()
             && record["id"]
@@ -438,6 +441,7 @@ impl PiActor {
             return;
         };
         let Some(tool) = self.tools.get(&name).cloned() else {
+            CallLog::new(Caller::Pi, None, &arguments).finish(Outcome::UnknownTool, None, None);
             let _ = self.sender.try_send((
                 chat,
                 Incoming::ToolResult {
@@ -461,14 +465,18 @@ impl PiActor {
         tokio::spawn(async move {
             let result = tokio::time::timeout(
                 APPROVAL_TIMEOUT,
-                tool.call(Invocation {
-                    arguments,
-                    approval,
-                    monitor: Arc::new(PiMonitor {
-                        turn_cancelled,
-                        process_exited,
-                    }),
-                }),
+                dispatch(
+                    tool.as_ref(),
+                    Invocation {
+                        arguments,
+                        approval,
+                        monitor: Arc::new(PiMonitor {
+                            turn_cancelled,
+                            process_exited,
+                        }),
+                    },
+                    Caller::Pi,
+                ),
             )
             .await
             .map_err(|_| "The Subspace tool call timed out.".to_string())
@@ -495,7 +503,9 @@ impl PiActor {
             cancelled.store(true, Ordering::Release);
         }
         self.decisions.cancel(id);
-        if self.chats.remove(&id).is_some() {
+        let closed = self.chats.remove(&id).is_some();
+        self.events.forget_tools(id);
+        if closed {
             self.order.retain(|open| *open != id);
             self.events
                 .push(Event::of(id, ChatEvent::Error(message.to_owned())))
@@ -857,6 +867,7 @@ impl PiChat {
                 Ok(())
             }
             "agent_settled" => {
+                events.interrupt_tools(self.id);
                 self.turn = Turn::Idle;
                 events.push(Event::of(self.id, ChatEvent::TurnDone)).await;
                 Ok(())

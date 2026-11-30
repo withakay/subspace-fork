@@ -99,11 +99,13 @@ impl CopilotAgents {
     /// A load ended: rebuild, and seed the watcher's memory the first time so
     /// nothing that was already finished alerts.
     fn finish_load(&mut self, cx: &mut Context<Self>) {
-        self.rebuild(cx);
+        let changed = self.rebuild(cx);
         if self.previous.is_empty() {
             self.previous = watch::remembered(&self.all_rows);
         }
-        cx.notify();
+        if changed || !self.loading {
+            cx.notify();
+        }
     }
 
     // ---- The open panel ------------------------------------------------------------
@@ -115,16 +117,22 @@ impl CopilotAgents {
             self.detail_key = Some(key.to_owned());
             self.detail = None;
             self.detail_error = None;
+            self.reading_detail = false;
             return;
         };
         let (task_id, subject) = (row.id.clone(), row.subject.clone());
+        // The quiet refresh rule: the same task's detail stays on show while
+        // it is read again.
+        if self.detail_key.as_deref() != Some(key) {
+            self.detail = None;
+        }
         self.detail_key = Some(key.to_owned());
-        self.detail = None;
         self.detail_error = None;
         let Some(client) = self.client.clone() else {
             self.detail_error = Some("Subspace has no credential sources.".into());
             return;
         };
+        self.reading_detail = true;
         let request = self.detail_request.begin(key.to_owned());
         cx.spawn(async move |this, cx| {
             let loaded = cx
@@ -153,7 +161,8 @@ impl CopilotAgents {
         {
             return;
         }
-        match loaded {
+        self.reading_detail = false;
+        let changed = match loaded {
             Ok(detail) => {
                 self.known
                     .insert(detail.task.id.clone(), detail.task.clone());
@@ -164,13 +173,18 @@ impl CopilotAgents {
                     &detail,
                     cx,
                 );
-                self.detail = Some(detail);
-                self.detail_error = None;
-                self.rebuild(cx);
+                let shown = refresh::set_if_changed(&mut self.detail, Some(detail));
+                let cleared = self.detail_error.take().is_some();
+                self.rebuild(cx) | shown | cleared
             }
-            Err(error) => self.detail_error = Some(error.to_string()),
+            Err(error) => {
+                self.detail_error = Some(error.to_string());
+                true
+            }
+        };
+        if changed || !self.loading {
+            cx.notify();
         }
-        cx.notify();
     }
 
     // ---- The watcher ---------------------------------------------------------------
@@ -225,8 +239,10 @@ impl CopilotAgents {
         } else {
             self.backoff.succeeded();
         }
-        self.rebuild(cx);
-        cx.notify();
+        // The quiet refresh rule: an unchanged poll redraws nothing.
+        if self.rebuild(cx) {
+            cx.notify();
+        }
     }
 
     /// A monitored task changed: a toast with its link, a sound, and a

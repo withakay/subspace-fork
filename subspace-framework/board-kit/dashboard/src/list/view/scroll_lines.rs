@@ -1,14 +1,19 @@
 //! The lines of a list's scroll container: the load states, the group
 //! headers and their rows, and the blank space under the last line.
 
-use gpui_kit::{AnyElement, App, ClickEvent, Context, IntoElement, SharedString, Styled, Window};
+use gpui_kit::{
+    AnyElement, App, ClickEvent, Context, IntoElement, ParentElement as _, SharedString, Styled,
+    Window,
+};
 use gpui_kit::{div, px};
 
 use super::super::{COMFORTABLE_ROW_SCALE, Group, LIST_TAIL_HEIGHT_PX, ListDashboard, LoadStatus};
 use super::captions::with_caption;
 use super::rows::{group_row, item_row, with_note};
+use crate::action::Intent;
 use crate::feedback::{self, Words};
 use crate::tokens::Tokens;
+use subspace_lucide::IconName;
 
 /// One group's lines: its header, then its rows, captions and note unless
 /// folded. A caption shares the element of the row under it, and the note
@@ -103,28 +108,43 @@ pub(super) fn lines<D: ListDashboard>(
             (vec![feedback::skeleton(&rows).into_any_element()], 0)
         }
         LoadStatus::Failed { title, message } if bare => {
-            let actions = [
-                feedback::retry_action("list-error-retry", retry),
-                feedback::configure_action("list-error-configure"),
-            ];
+            let mut actions = this.failed_actions(cx);
+            let retry = failed_retry("list-error-retry".into(), !actions.is_empty(), retry);
+            actions.push(retry.into_any_element());
+            actions.push(feedback::configure_action("list-error-configure").into_any_element());
             let words = words(this, title.clone(), message.clone());
-            let box_ = feedback::error_box_words(tokens, "list-error", words, actions);
+            let box_ = feedback::error_box_words(tokens, "list-error", words, actions)
+                .children(this.failed_note(tokens, cx));
             (vec![box_.into_any_element()], 0)
         }
         LoadStatus::Failed { title, message } => {
             let retry_id = feedback::text_key("list-banner", "banner", "retry", title);
+            let mut actions = this.failed_actions(cx);
+            let retry = failed_retry(retry_id.into(), !actions.is_empty(), retry);
+            actions.push(retry.into_any_element());
             let words = words(this, title.clone(), message.clone());
-            let banner = feedback::error_banner_words(
-                tokens,
-                "list-banner",
-                words,
-                [feedback::retry_action(retry_id, retry)],
-            );
+            let banner = feedback::error_banner_words(tokens, "list-banner", words, actions);
             let mut lines = vec![banner.into_any_element()];
+            lines.extend(this.failed_note(tokens, cx));
+            let first_row = lines.len();
             lines.append(&mut group_lines(this, tokens, cx));
-            (lines, 1)
+            (lines, first_row)
         }
         _ => (group_lines(this, tokens, cx), 0),
+    }
+}
+
+/// Retry, which steps back to neutral when the dashboard's own failed-state
+/// action, such as a sign-in, leads.
+fn failed_retry(
+    id: SharedString,
+    after_others: bool,
+    retry: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> crate::icon_button::IconButton {
+    if after_others {
+        feedback::recovery_action(id, Intent::Neutral, IconName::RotateCw, "Retry", retry)
+    } else {
+        feedback::retry_action(id, retry)
     }
 }
 

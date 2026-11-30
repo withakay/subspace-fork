@@ -20,6 +20,7 @@ use gpui_kit::{
 use subspace_lucide::SvgIcon;
 
 use super::navigator_header::{self, Head};
+
 use super::row_parts::{
     ClickHandler, MenuBuilder, count_mark, fill, row_focus, with_handlers, with_menu,
 };
@@ -27,6 +28,8 @@ use super::{header, row_order, text_edge};
 use crate::row_menu::GroupedMenu;
 use crate::tokens::Tokens;
 use crate::truncated;
+
+mod top;
 
 /// The leading dock: a header naming the Space, a scrolling body of sections
 /// and rows, and an optional footer. Add the body with `child` or `children`.
@@ -86,6 +89,9 @@ impl RenderOnce for Navigator {
         // own row order.
         row_order::begin(window, cx);
         let tokens = Tokens::current(cx);
+        if super::navigator_position::top(cx) {
+            return top::strip(self, window, cx).into_any_element();
+        }
         let tree_label = self.title.clone();
         // Settings › Layout can hide the title.
         let show_title = self
@@ -123,6 +129,7 @@ impl RenderOnce for Navigator {
                     .children(self.children),
             )
             .children(self.footer.map(|footer| foot(footer, &tokens)))
+            .into_any_element()
     }
 }
 
@@ -147,19 +154,33 @@ fn foot(footer: AnyElement, tokens: &Tokens) -> Stateful<Div> {
 pub fn nav_section(label: impl Into<SharedString>, cx: &App) -> Stateful<Div> {
     let tokens = Tokens::current(cx);
     let label = label.into();
+    // At the top, a section label is a quiet caption between the lozenges.
+    let top = super::navigator_position::top(cx);
     div()
         .id(SharedString::from(format!("nav-section:{label}")))
         .role(Role::Heading)
         .aria_label(label.clone())
-        .w_full()
         .flex_shrink_0()
-        .px(text_edge(&tokens))
-        .pt_3()
-        .pb_1()
+        .when(top, |section| section.px_2().child(RunBreak))
+        .when(!top, |section| {
+            section.w_full().px(text_edge(&tokens)).pt_3().pb_1()
+        })
         .text_size(tokens.caption_size())
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(tokens.muted)
         .child(header::capitals(&label))
+}
+
+/// Ends the run of segments drawn before a section label, so the rows after
+/// it start a segmented group of their own.
+#[derive(IntoElement)]
+struct RunBreak;
+
+impl RenderOnce for RunBreak {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        row_order::break_run(window, cx);
+        div()
+    }
 }
 
 /// One navigator destination: a glyph, a label, and a count or a mark at the
@@ -274,6 +295,9 @@ impl RenderOnce for NavRow {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let tokens = Tokens::current(cx);
         let (focus, rows) = row_focus(&self.key, self.on_click.is_some(), window, cx);
+        if super::navigator_position::top(cx) {
+            return self.lozenge(focus, rows, window, cx).into_any_element();
+        }
         let ring = focus.is_focused(window) && window.last_input_was_keyboard();
         let group = SharedString::from(format!("nav-row:{}", self.key));
         let title_id = SharedString::from(format!("nav-row-title:{}", self.key));
@@ -309,7 +333,7 @@ impl RenderOnce for NavRow {
         let row = with_handlers(row, focus, rows, self.on_click.clone());
         // The selected row is already the one its menu acts on.
         let select = self.on_click.filter(|_| !self.selected);
-        with_menu(row, self.menu, select)
+        with_menu(row, self.menu, select).into_any_element()
     }
 }
 

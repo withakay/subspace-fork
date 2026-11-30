@@ -49,9 +49,21 @@ fn the_navigator_keeps_its_width_inside_the_window() {
 #[test]
 fn the_inspector_keeps_its_width_inside_the_window() {
     assert_eq!(inspector_width(320.0, 1440.0), 320.0, "the token fits");
-    assert_eq!(inspector_width(640.0, 1000.0), 400.0, "40 % at most");
-    assert_eq!(inspector_width(100.0, 1440.0), 260.0, "never narrower");
-    assert_eq!(inspector_width(320.0, 500.0), 260.0, "a narrow window");
+    assert_eq!(inspector_width(1200.0, 1280.0), 960.0, "75 % at most");
+    assert_eq!(inspector_width(100.0, 1440.0), 320.0, "never narrower");
+    assert_eq!(inspector_width(320.0, 500.0), 320.0, "a narrow window");
+    for (token, window) in [
+        (1200.0, 1280.0),
+        (100.0, 1440.0),
+        (600.0, 300.0),
+        (700.0, 1600.0),
+    ] {
+        assert_eq!(
+            inspector_width(token, window),
+            crate::panel::clamp_width(token, window),
+            "the inspector resizes as the detail panel does"
+        );
+    }
 }
 
 #[test]

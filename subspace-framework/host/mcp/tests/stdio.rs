@@ -73,6 +73,9 @@ impl Pipe {
 #[path = "stdio/groups.rs"]
 mod groups;
 
+#[path = "stdio/logging.rs"]
+mod logging;
+
 #[tokio::test]
 async fn a_modern_stdio_client_discovers_lists_and_calls_without_initialize() {
     let mut pipe = Pipe::open();

@@ -137,8 +137,9 @@ impl Actor {
 
     async fn shutdown(&mut self) {
         self.setup.decisions.cancel_all();
-        for chat in self.chats.drain().map(|(_, chat)| chat) {
+        for (id, chat) in self.chats.drain() {
             chat.close(&self.setup).await;
+            self.events.forget_tools(id);
         }
     }
 
@@ -248,6 +249,7 @@ impl Actor {
         };
         self.order.retain(|open| *open != id);
         chat.close(&self.setup).await;
+        self.events.forget_tools(id);
         if self.active == id {
             self.active = self.order.last().copied().unwrap_or(id);
         }
@@ -458,6 +460,68 @@ mod tests {
             .unwrap();
         assert_eq!(resume["params"]["availableTools"], serde_json::json!([]));
         assert!(resume["params"].get("workingDirectory").is_none());
+    }
+
+    /// Starts one live builtin observation in `chat`. The argument count
+    /// identifies its record without logging a key or value.
+    fn observe_start(actor: &super::Actor, chat: crate::ChatId, keys: usize) {
+        let arguments: serde_json::Map<_, _> = (0..keys)
+            .map(|index| (format!("key-{index}"), serde_json::json!("value")))
+            .collect();
+        actor.events.observe_tools(
+            chat,
+            &serde_json::json!({"type": "tool.execution_start", "data": {
+                "toolCallId": "pending-at-close", "toolName": "bash", "arguments": arguments,
+            }}),
+            &super::super::Catalog::default(),
+        );
+    }
+
+    fn interrupted_records(after: u64, keys: usize) -> usize {
+        let shape = format!("object:{keys}");
+        subspace_core::log::recent_after(after)
+            .into_iter()
+            .filter(|record| {
+                record.target == "agent.tools"
+                    && record
+                        .fields
+                        .iter()
+                        .any(|(key, value)| key == "arguments" && *value == shape)
+                    && record
+                        .fields
+                        .iter()
+                        .any(|(key, value)| key == "outcome" && value == "interrupted_unknown")
+            })
+            .count()
+    }
+
+    #[tokio::test]
+    async fn closing_a_chat_or_the_runtime_interrupts_its_pending_tool_calls_once() {
+        use super::super::{lock, replay_fixture::ReplayPeer};
+        let directory = tempfile::tempdir().unwrap();
+        let peer = ReplayPeer::new(directory.path());
+        let mut actor = replay_actor(&peer, directory.path());
+        for chat in [5, 6] {
+            tokio::time::timeout(
+                std::time::Duration::from_secs(10),
+                actor.open_replay(chat, "fixture-task"),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        }
+        let before = subspace_core::log::recent()
+            .last()
+            .map_or(0, |record| record.seq);
+        observe_start(&actor, 5, 43);
+        observe_start(&actor, 6, 47);
+        assert_eq!(interrupted_records(before, 43), 0);
+        actor.close_chat(5).await.unwrap();
+        assert_eq!(interrupted_records(before, 43), 1);
+        assert!(!lock(&actor.events.tool_calls).contains_key(&5));
+        actor.shutdown().await;
+        assert_eq!(interrupted_records(before, 47), 1);
+        assert!(lock(&actor.events.tool_calls).is_empty());
     }
 }
 

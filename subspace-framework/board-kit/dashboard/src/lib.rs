@@ -11,6 +11,7 @@
 //! Dashboards that show grouped rows with a detail panel implement
 //! [`ListDashboard`] too and render with [`list::render`].
 
+pub mod accent;
 pub mod action;
 pub mod activity_mark;
 pub mod alerts;
@@ -31,6 +32,7 @@ pub mod contrast;
 pub mod copy_details;
 pub mod dates;
 pub mod density;
+pub mod detail_list;
 pub mod dialog;
 pub mod dock_panel;
 pub mod feedback;
@@ -38,6 +40,8 @@ pub mod fields;
 pub mod find_in_page;
 pub mod github_sign_in;
 pub mod glass;
+#[cfg(feature = "gpu-view")]
+pub mod gpu_view;
 pub mod help;
 pub mod html;
 pub mod icon_button;
@@ -431,6 +435,7 @@ pub use palette::{
 
 pub use subspace_search as full_text;
 pub mod log_view;
+pub mod lozenge;
 pub mod segmented;
 
 /// The shared persistent search service, without owning a board's data model.
@@ -708,7 +713,9 @@ pub trait Dashboard: Render + Focusable + EventEmitter<DashboardEvent> {
         None
     }
 
-    /// True while the dashboard loads: the reload button shows it.
+    /// True while any check runs, background or manual, including a
+    /// selected item's details: the Reload button spins, the only sign of a
+    /// check (the quiet refresh rule, [`refresh::Refreshing`]).
     fn busy(&self, _cx: &App) -> bool {
         false
     }

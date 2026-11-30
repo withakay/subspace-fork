@@ -3,30 +3,31 @@
 //! actions on it in the footer. One click on a row selects it and fills the
 //! inspector; Open, a double click or Enter opens the page.
 
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Selectable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, Context, Div, FontWeight, InteractiveElement as _, IntoElement as _,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     TestSupportExt as _, div,
 };
-use subspace_framework::client_github::model::{GhCheck, GhItem, GhItemDetail, ItemKind};
+use subspace_framework::client_github::model::{GhItem, GhItemDetail, ItemKind};
 use subspace_framework::dashboard::action::{Intent, action_button, icon_button, main_action};
+use subspace_framework::dashboard::list::ServiceLink;
 use subspace_framework::dashboard::list::{self, ListDashboard as _};
-use subspace_framework::dashboard::panel::IconName;
+use subspace_framework::dashboard::panel::{IconName, PanelActions, PanelHeader};
 use subspace_framework::dashboard::tokens::ButtonRole;
 use subspace_framework::dashboard::workspace::{self, Inspector};
 use subspace_framework::dashboard::{Tokens, anchored, avatar, feedback, heading_font, links};
 
 use crate::Github;
-use crate::detail::OnAction;
-use crate::model::{CHECKS_SHOWN, check_summary};
+use crate::detail::{self, OnAction};
 use crate::peek::{self, Allowed, ItemAction};
-use crate::rows::{state_glyph, state_label};
+use crate::rows::{state_icon, state_pill};
 
+mod checks;
 mod status_rows;
 
 pub(crate) use status_rows::link_label;
-use status_rows::{reviewers, status_row};
+use status_rows::reviewers;
 
 const INSPECTOR_ID: &str = "github-inspector";
 /// The inspector's title before a pull request is selected.
@@ -54,17 +55,69 @@ impl Github {
                 .pending_inspector(&key, cx)
                 .on_close(CLOSE_LABEL, close);
         };
-        let mut inspector = Inspector::new(INSPECTOR_ID, short_title(&item));
-        if self.list.open_row().is_none() {
-            inspector = inspector.action(open_button(key, cx));
+        let inspector = Inspector::new(INSPECTOR_ID, short_title(&item))
+            .detail_header(self.detail_header(&item), self.detail_controls(key, cx));
+        if self.full_detail {
+            return inspector.child(self.full_detail_body(&item, cx));
         }
         let footer = self.inspector_footer(&item, cx);
         inspector
-            .action(github_button(item.url.clone()))
-            .on_close(CLOSE_LABEL, close)
             .child(self.lead(&item, cx))
             .children(self.inspector_sections(&item, cx))
             .footer(footer)
+    }
+
+    /// The shared detail header: the state glyph, "Pull request" and the
+    /// repository and number, with Open on GitHub.
+    fn detail_header(&self, item: &GhItem) -> PanelHeader {
+        PanelHeader {
+            icon: self.list.selected_row().map(|row| row.icon.clone()),
+            kind: NO_SELECTION_TITLE.into(),
+            id: short_title(item).into(),
+            label: None,
+            link: links::safe_url(&item.url).map(|url| ServiceLink::new("GitHub", url)),
+        }
+    }
+
+    /// Previous, next, Refresh and Close, and Open while the page is not
+    /// open.
+    fn detail_controls(&self, key: String, cx: &mut Context<Self>) -> PanelActions {
+        let entity = cx.entity().downgrade();
+        let on_close = list::board_callback(cx, Self::toggle_inspector);
+        let actions = list::detail_actions(self, key.clone().into(), on_close, cx);
+        if self.list.open_row().is_some() {
+            return actions;
+        }
+        actions.button(
+            "gh-peek-open",
+            IconName::PanelRight,
+            "Open",
+            move |_, cx| {
+                _ = entity.update(cx, |this, cx| crate::page::open_page(this, &key, cx));
+            },
+        )
+    }
+
+    /// The full detail, as the list's detail panel draws it: the title and
+    /// properties, reviewers, the actions or the composer, checks, the whole
+    /// description and the activity. The actions sit in the body, before
+    /// the checks, so the inspector has no footer.
+    fn full_detail_body(&self, item: &GhItem, cx: &App) -> AnyElement {
+        let tokens = Tokens::current(cx);
+        let full = self.item_detail_of(&item.key);
+        let summary = detail::detail(item, full, self.now);
+        v_flex()
+            .id("gh-full-detail")
+            .test_support()
+            .w_full()
+            .min_w_0()
+            .child(detail::props(&summary, Some(state_icon(item)), &tokens))
+            .child(detail::panel_extra(
+                self.panel_input(item, &tokens),
+                &tokens,
+                self.panel_actions(),
+            ))
+            .into_any_element()
     }
 
     /// A pull request opened from another Space that has not loaded: its
@@ -136,7 +189,7 @@ impl Github {
         let detail = self.item_detail_of(&item.key);
         let mut sections = vec![self.properties(item, detail, cx)];
         if item.kind == ItemKind::Pr {
-            sections.push(reviewers(detail, cx));
+            sections.push(reviewers(&item.key, detail, cx));
         }
         if let Some(detail) = detail.filter(|detail| !detail.check_runs.is_empty()) {
             sections.push(self.checks(&item.key, &detail.check_runs, cx));
@@ -172,46 +225,6 @@ impl Github {
         workspace::section("Properties", cx)
             .children(facts)
             .into_any_element()
-    }
-
-    /// Checks · n: one row per check, collapsed to the failing ones above
-    /// `CHECKS_SHOWN` until all are asked for.
-    fn checks(&self, key: &str, runs: &[GhCheck], cx: &App) -> AnyElement {
-        let tokens = Tokens::current(cx);
-        let show_all = self.checks_open.contains(key);
-        let toggle = (runs.len() > CHECKS_SHOWN).then(|| self.checks_toggle(key, runs, show_all));
-        let rows = peek::check_rows(runs, show_all)
-            .into_iter()
-            .enumerate()
-            .map(|(index, row)| status_row("gh-check", index, row, false, &tokens));
-        workspace::section(format!("Checks · {}", runs.len()), cx)
-            .children(toggle)
-            .children(rows)
-            .into_any_element()
-    }
-
-    /// The line that shows all checks or only the failing ones.
-    fn checks_toggle(&self, key: &str, runs: &[GhCheck], show_all: bool) -> AnyElement {
-        let verb = if show_all { "show failing" } else { "show all" };
-        let weak = self.weak.clone();
-        let key = key.to_owned();
-        action_button(
-            "gh-checks-toggle",
-            Intent::Quiet,
-            Some(IconName::ListChecks),
-            format!("{} · {verb}", check_summary(runs)),
-        )
-        .selected(show_all)
-        .toggled(show_all)
-        .on_click(move |_, _, cx| {
-            _ = weak.update(cx, |this, cx| {
-                if !this.checks_open.remove(&key) {
-                    this.checks_open.insert(key.clone());
-                }
-                cx.notify();
-            });
-        })
-        .into_any_element()
     }
 
     /// The footer: the composer while one is open for this pull request,
@@ -281,21 +294,8 @@ impl Github {
 }
 
 /// The state's glyph and word, in the state's tone.
-pub(crate) fn state_line(id: &'static str, item: &GhItem, cx: &App) -> AnyElement {
-    let tokens = Tokens::current(cx);
-    let glyph = state_glyph(item);
-    let colour = tokens.glyph(&glyph);
-    let label = state_label(item);
-    h_flex()
-        .id(id)
-        .aria_label(label)
-        .test_support()
-        .gap_1p5()
-        .text_size(tokens.secondary_size())
-        .text_color(colour)
-        .child(glyph.text.clone())
-        .child(label)
-        .into_any_element()
+pub(crate) fn state_line(id: &'static str, item: &GhItem, _cx: &App) -> AnyElement {
+    h_flex().child(state_pill(id, item)).into_any_element()
 }
 
 fn empty_inspector(cx: &App) -> Inspector {
@@ -310,30 +310,4 @@ fn empty_inspector(cx: &App) -> Inspector {
                 NO_SELECTION,
             )),
     )
-}
-
-/// Open: the pull request's page.
-fn open_button(key: String, cx: &Context<Github>) -> AnyElement {
-    action_button(
-        "gh-peek-open",
-        Intent::Neutral,
-        Some(IconName::ArrowUpRight),
-        "Open",
-    )
-    .on_click(cx.listener(move |this, _, _, cx| crate::page::open_page(this, &key, cx)))
-    .into_any_element()
-}
-
-/// The pull request's page on GitHub.
-fn github_button(url: String) -> AnyElement {
-    icon_button(
-        "gh-peek-github",
-        Intent::Quiet,
-        IconName::Github,
-        "Open on GitHub",
-    )
-    .on_click(move |_, _, cx| {
-        links::open(&url, cx);
-    })
-    .into_any_element()
 }

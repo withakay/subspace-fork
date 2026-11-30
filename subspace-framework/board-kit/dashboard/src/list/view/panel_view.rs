@@ -36,12 +36,35 @@ pub fn render_body(id: impl Into<ElementId>, body: &Body, tokens: &Tokens) -> An
     }
 }
 
+/// A property's status pill: its glyph and tone, where the dashboard draws
+/// the property as one.
+type PropPill = Option<(crate::panel::IconName, crate::Tone)>;
+
+/// A property's value: a status pill with its glyph and the value as text,
+/// or the selectable plain value.
+fn prop_value(id: ElementId, value: &SharedString, pill: PropPill) -> AnyElement {
+    match pill {
+        Some((icon, tone)) => h_flex()
+            .child(
+                crate::badge::Pill::new(id, value.clone())
+                    .hue(tone)
+                    .icon(icon)
+                    .state(),
+            )
+            .into_any_element(),
+        // Selectable, so the panel's menu can copy a value or send it to
+        // the chat.
+        None => rich::plain_text(id, value).into_any_element(),
+    }
+}
+
 /// The label and value pairs at the top of the panel.
-fn panel_props(detail: &Detail, tokens: &Tokens) -> Div {
+fn panel_props(detail: &Detail, pills: &[PropPill], tokens: &Tokens) -> Div {
     let id = detail.id.clone();
     v_flex()
         .text_size(tokens.row_font)
         .children(detail.props.iter().enumerate().map(|(at, (label, value))| {
+            let pill = pills.get(at).copied().flatten();
             h_flex()
                 .min_h(px(PROP_ROW_MIN_HEIGHT_PX))
                 .gap_3()
@@ -57,11 +80,10 @@ fn panel_props(detail: &Detail, tokens: &Tokens) -> Div {
                         .flex_1()
                         .min_w_0()
                         .text_color(tokens.fg_strong)
-                        // Selectable, so the panel's menu can copy a value
-                        // or send it to the chat.
-                        .child(rich::plain_text(
+                        .child(prop_value(
                             ElementId::Name(format!("prop-{id}-{at}").into()),
                             value,
+                            pill,
                         )),
                 )
         }))
@@ -96,15 +118,26 @@ fn panel_section(
         ))
 }
 
+/// The dashboard's extra content under the sections, and whether that
+/// content owns the scrolling.
+struct Extra {
+    content: Option<AnyElement>,
+    owns_scroll: bool,
+}
+
 /// Everything the panel scrolls: the title, the properties, the sections
 /// and the dashboard's extra content.
 fn panel_body(
     detail: &Detail,
-    extra: Option<AnyElement>,
+    pills: &[PropPill],
+    extra: Extra,
     tokens: &Tokens,
     heading_font: SharedString,
-    content_owns_scroll: bool,
 ) -> Div {
+    let Extra {
+        content: extra,
+        owns_scroll: content_owns_scroll,
+    } = extra;
     let sections =
         detail.sections.iter().enumerate().map(|(index, section)| {
             panel_section(&detail.id, index, section, tokens, &heading_font)
@@ -123,7 +156,7 @@ fn panel_body(
                 .text_color(tokens.fg_strong)
                 .child(detail.title.clone()),
         )
-        .child(panel_props(detail, tokens).flex_shrink_0())
+        .child(panel_props(detail, pills, tokens).flex_shrink_0())
         .children(sections)
         .children(extra.map(|extra| {
             v_flex()
@@ -147,6 +180,47 @@ fn close_callback<D: ListDashboard>(
     }
 }
 
+/// The header controls of an inspector that shows the selected row's
+/// detail ([`crate::workspace::Inspector::detail_header`]): previous and
+/// next through the visible rows, past group headers and stopping at the
+/// ends, Refresh, which turns while [`Dashboard::busy`] and calls
+/// [`ListDashboard::refresh_detail`], and Close, which calls `on_close`.
+///
+/// [`Dashboard::busy`]: crate::Dashboard::busy
+// qual:api - a Space builds its detail header's controls with it.
+pub fn detail_actions<D: ListDashboard>(
+    board: &D,
+    key: SharedString,
+    on_close: impl Fn(&mut Window, &mut App) + 'static,
+    cx: &mut Context<D>,
+) -> PanelActions {
+    let entity = cx.entity().downgrade();
+    let stepper = entity.clone();
+    let step: panel::StepCallback = Rc::new(move |step, _, cx| {
+        _ = stepper.update(cx, |this: &mut D, cx| {
+            update(this, cx, |list| {
+                list.step_item(step);
+            });
+        });
+    });
+    PanelActions::new(on_close, Some(step)).refresh(board.busy(cx), move |window, cx| {
+        _ = entity.update(cx, |this: &mut D, cx| this.refresh_detail(&key, window, cx));
+    })
+}
+
+/// A callback that runs `action` on the board, such as the board's own
+/// close for [`detail_actions`]. It does nothing once the board is gone.
+// qual:api - a Space passes its inspector's close to `detail_actions` with it.
+pub fn board_callback<D: 'static>(
+    cx: &Context<D>,
+    action: fn(&mut D, &mut Context<D>),
+) -> impl Fn(&mut Window, &mut App) + 'static {
+    let entity = cx.entity().downgrade();
+    move |_: &mut Window, cx: &mut App| {
+        _ = entity.update(cx, |this: &mut D, cx| action(this, cx));
+    }
+}
+
 pub(crate) fn detail_panel<D: ListDashboard>(
     board: &D,
     row: &Row,
@@ -157,13 +231,21 @@ pub(crate) fn detail_panel<D: ListDashboard>(
     let extra = board.panel_extra(&row.key, cx);
     let tokens = Tokens::current(cx);
     let content_owns_scroll = board.panel_content_owns_scroll(&row.key);
+    let pills: Vec<PropPill> = detail
+        .props
+        .iter()
+        .map(|(label, _)| board.prop_pill(&row.key, label))
+        .collect();
     let body = PanelBody {
         content: panel_body(
             &detail,
-            extra,
+            &pills,
+            Extra {
+                content: extra,
+                owns_scroll: content_owns_scroll,
+            },
             &tokens,
             heading_font(cx),
-            content_owns_scroll,
         )
         .into_any_element(),
         footer: board.panel_footer(&row.key, cx),
@@ -186,11 +268,11 @@ pub(crate) fn detail_panel<D: ListDashboard>(
         label: board.panel_header_label(&row.key),
         link: detail.link,
     };
-    Some(panel::frame(
-        header,
-        body,
-        PanelActions::new(close, Some(step)),
-        window,
-        cx,
-    ))
+    let entity = cx.entity().downgrade();
+    let key = row.key.clone();
+    let actions =
+        PanelActions::new(close, Some(step)).refresh(board.busy(cx), move |window, cx| {
+            _ = entity.update(cx, |this: &mut D, cx| this.refresh_detail(&key, window, cx));
+        });
+    Some(panel::frame(header, body, actions, window, cx))
 }

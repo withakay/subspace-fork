@@ -185,8 +185,31 @@ impl Chat {
         }
     }
 
+    /// Feeds a live event to the tool-call log. A replay is not tracked, and
+    /// the end of a session interrupts every pending observation.
+    pub(in crate::runtime) fn track_tools(&self, env: &Env<'_>, event: &Value, ended: bool) {
+        if !self.read_only {
+            env.events.observe_tools(self.id, event, &env.setup.tools);
+        }
+        if ended {
+            env.events.interrupt_tools(self.id);
+        }
+    }
+
+    /// Stops a lagging turn, then interrupts pending tool observations even
+    /// when the abort failed, and returns the abort's result unchanged.
+    pub(in crate::runtime) async fn abort_for_recovery(
+        &mut self,
+        env: &Env<'_>,
+    ) -> Result<(), String> {
+        let aborted = self.abort(env).await;
+        env.events.interrupt_tools(self.id);
+        aborted
+    }
+
     /// The event stream closed, so the runtime is gone.
     pub(in crate::runtime) async fn stream_closed(&mut self, env: &Env<'_>) {
+        env.events.interrupt_tools(self.id);
         let failure = self.stopped(env, STREAM_CLOSED);
         self.end_with(env, failure).await;
     }

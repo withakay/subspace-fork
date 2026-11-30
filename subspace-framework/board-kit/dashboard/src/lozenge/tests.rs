@@ -1,0 +1,195 @@
+use gpui_kit::{Hsla, Rgba, rgb};
+
+use super::{Ends, chosen_colours, step_choice, surfaces, tab_stop};
+use crate::contrast::{composite, ratio_over};
+use crate::tokens::Tokens;
+
+fn solid(hex: u32) -> Hsla {
+    rgb(hex).into()
+}
+
+/// A fictional theme with a yellow accent, faint on its light surfaces: the
+/// colours that a lozenge reads, which are the accent, the window, panel and
+/// dialog surfaces, the text and the outline.
+fn yellow_accent(dark: bool) -> Tokens {
+    let (bg, panel, fg, line, strong) = if dark {
+        (0x1c1c1c, 0x292929, 0xf5f5f5, 0x4a4a4a, 0xffffff)
+    } else {
+        (0xf5f5f5, 0xffffff, 0x292929, 0xe0e0e0, 0x000000)
+    };
+    Tokens {
+        accent: solid(0xffcc00),
+        bg: solid(bg),
+        sidebar: solid(bg),
+        pane: solid(panel),
+        surface: solid(panel),
+        fg: solid(fg),
+        fg_strong: solid(strong),
+        line: solid(line),
+        ..Tokens::one_dark()
+    }
+}
+
+fn over(colour: Hsla, surface: Rgba) -> Rgba {
+    composite(colour.into(), surface)
+}
+
+#[test]
+fn the_chosen_segment_label_and_the_focus_ring_keep_their_contrast() {
+    for (dark, tokens) in [
+        (true, yellow_accent(true)),
+        (false, yellow_accent(false)),
+        (true, Tokens::one_dark()),
+    ] {
+        let chosen = chosen_colours(&tokens);
+        for surface in surfaces(&tokens) {
+            let fill = over(chosen.fill, surface);
+            let label = ratio_over(chosen.label.into(), fill);
+            assert!(label >= 4.5, "dark {dark}: label {label:.2}");
+            // The focus ring, inside the outline, reads on the chosen fill.
+            let ring = ratio_over(tokens.fg_strong.into(), fill);
+            assert!(ring >= 3.0, "dark {dark}: ring {ring:.2}");
+        }
+    }
+}
+
+#[test]
+fn a_dark_theme_keeps_its_own_accent() {
+    let tokens = yellow_accent(true);
+    let chosen = chosen_colours(&tokens);
+    assert_eq!(chosen.label, tokens.accent);
+}
+
+#[test]
+fn the_first_and_last_segments_take_the_rounded_ends() {
+    assert_eq!(Ends::of(0, 1), Ends::ALONE, "one segment is a whole pill");
+    assert_eq!(
+        Ends::of(0, 2),
+        Ends {
+            first: true,
+            last: false
+        }
+    );
+    assert_eq!(
+        Ends::of(1, 2),
+        Ends {
+            first: false,
+            last: true
+        }
+    );
+    let three: Vec<Ends> = (0..3).map(|index| Ends::of(index, 3)).collect();
+    assert_eq!(
+        three,
+        [
+            Ends {
+                first: true,
+                last: false
+            },
+            Ends::default(),
+            Ends {
+                first: false,
+                last: true
+            },
+        ],
+        "the middle segment has square corners"
+    );
+}
+
+#[test]
+fn the_arrow_keys_skip_disabled_lozenges_and_stop_at_the_ends() {
+    let disabled = [false, true, false];
+    assert_eq!(step_choice(&disabled, 0, 1), Some(2));
+    assert_eq!(step_choice(&disabled, 2, -1), Some(0));
+    assert_eq!(step_choice(&disabled, 2, 1), None);
+    assert_eq!(step_choice(&disabled, 0, -1), None);
+}
+
+#[test]
+fn the_tab_stop_is_the_chosen_lozenge_or_the_first_enabled_one() {
+    assert_eq!(tab_stop(&[false, false], Some(1)), Some(1));
+    assert_eq!(tab_stop(&[true, false], None), Some(1));
+    assert_eq!(tab_stop(&[false, true], Some(1)), Some(0));
+    assert_eq!(tab_stop(&[true, true], None), None);
+}
+
+mod rendered {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::{
+        Context, ElementId, IntoElement, ParentElement as _, Render, Role, TestAppContext,
+        VisualTestContext, Window, div,
+    };
+
+    use crate::lozenge::{Lozenge, LozengeGroup};
+
+    /// Side, Top and a disabled Bottom, choosing as the person does.
+    struct Group {
+        chosen: Rc<Cell<usize>>,
+    }
+
+    impl Render for Group {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let chosen = self.chosen.clone();
+            div().child(
+                LozengeGroup::new("place", "Position")
+                    .item(Lozenge::new("side", "Side"))
+                    .item(Lozenge::new("top", "Top").count("2"))
+                    .item(Lozenge::new("bottom", "Bottom").disabled(true))
+                    .selected(Some(self.chosen.get()))
+                    .on_select(move |index, _, _| chosen.set(*index)),
+            )
+        }
+    }
+
+    fn id(key: &'static str) -> ElementId {
+        ElementId::from((ElementId::from("place"), gpui_kit::SharedString::from(key)))
+    }
+
+    fn mount(cx: &mut TestAppContext) -> (Rc<Cell<usize>>, &mut VisualTestContext) {
+        cx.update(gpui_kit::init);
+        let chosen = Rc::new(Cell::new(0));
+        let shared = chosen.clone();
+        let (_, cx) = cx.add_window_view(move |_, _| Group { chosen: shared });
+        cx.update(|window, cx| window.render_frame(cx));
+        (chosen, cx)
+    }
+
+    #[gpui_kit::test]
+    fn the_group_is_a_radio_group_of_radio_buttons(cx: &mut TestAppContext) {
+        let (_, cx) = mount(cx);
+        cx.update(|window, _| {
+            assert_eq!(window.find("place").role(), Some(Role::RadioGroup));
+            let side = window.find(id("side"));
+            assert_eq!(side.role(), Some(Role::RadioButton));
+            let top = window.find(id("top")).bounds();
+            assert_eq!(side.bounds().right(), top.left(), "the segments join");
+            assert_eq!(side.bounds().top(), top.top());
+            assert_eq!(side.selected(), Some(true));
+            assert_eq!(window.find(id("top")).selected(), Some(false));
+        });
+    }
+
+    #[gpui_kit::test]
+    fn the_arrows_choose_skip_disabled_and_a_click_chooses(cx: &mut TestAppContext) {
+        let (chosen, cx) = mount(cx);
+        cx.update(|window, cx| {
+            window.focus_next(cx);
+            window.render_frame(cx);
+            assert_eq!(window.find(id("side")).focused(), Some(true));
+            window.press("right", cx);
+            assert_eq!(chosen.get(), 1);
+            window.render_frame(cx);
+            window.press("right", cx);
+            assert_eq!(chosen.get(), 1, "the disabled lozenge is skipped");
+            window.press("left", cx);
+            assert_eq!(chosen.get(), 0);
+            window.render_frame(cx);
+            window.click(id("bottom"), cx);
+            assert_eq!(chosen.get(), 0, "a disabled lozenge cannot be chosen");
+            window.click(id("top"), cx);
+            assert_eq!(chosen.get(), 1);
+        });
+    }
+}

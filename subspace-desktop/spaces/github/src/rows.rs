@@ -6,6 +6,8 @@ use subspace_framework::client_github::model::{
     CheckRunState, CheckState, GhItem, GhLabel, GhUser, ItemKind, PrState, ReviewDecision,
     ReviewerState,
 };
+use subspace_framework::dashboard::badge::Pill;
+use subspace_framework::dashboard::panel::IconName;
 use subspace_framework::dashboard::{Glyph, Group, Row, Tone};
 
 use crate::model::{age, group_by_repo, group_key, same_login, user_initials};
@@ -25,6 +27,31 @@ pub fn state_glyph(item: &GhItem) -> Glyph {
         (ItemKind::Pr, PrState::Merged) => Glyph::new("⑂", Tone::Magenta),
         (ItemKind::Pr, PrState::Closed) => Glyph::new("⇅", Tone::Red),
     }
+}
+
+/// The state as GitHub draws it: the pull request glyph of the state and its
+/// colour. Draft grey, Open green, Merged purple, Closed red, as the row's
+/// state glyph is.
+pub fn state_icon(item: &GhItem) -> (IconName, Tone) {
+    match (item.kind, item.state) {
+        (_, PrState::Open) => (IconName::GitPullRequest, Tone::Green),
+        (_, PrState::Draft) => (IconName::GitPullRequestDraft, Tone::Muted),
+        (ItemKind::Pr, PrState::Merged) => (IconName::GitMerge, Tone::Magenta),
+        (ItemKind::Issue, PrState::Merged) | (_, PrState::Closed) => {
+            (IconName::GitPullRequestClosed, Tone::Red)
+        }
+    }
+}
+
+/// The state as a pill: its glyph, colour and label.
+pub fn state_pill(id: &'static str, item: &GhItem) -> Pill {
+    let (icon, tone) = state_icon(item);
+    let label = state_label(item);
+    Pill::new(id, label)
+        .hue(tone)
+        .icon(icon)
+        .state()
+        .aria_label(format!("State: {label}"))
 }
 
 pub fn state_label(item: &GhItem) -> &'static str {
@@ -296,6 +323,42 @@ mod tests {
 
     use super::{check_glyph, groups, label_tone, person_tone, reviewer_badge};
     use crate::sample;
+
+    #[test]
+    fn each_pull_request_state_has_its_github_glyph_and_colour() {
+        use subspace_framework::client_github::model::PrState;
+        use subspace_framework::dashboard::panel::IconName;
+        let mut item = sample::items()
+            .into_iter()
+            .find(|item| item.kind == ItemKind::Pr)
+            .expect("the sample has a pull request");
+        let expected = [
+            (
+                PrState::Draft,
+                IconName::GitPullRequestDraft,
+                Tone::Muted,
+                "Draft",
+            ),
+            (PrState::Open, IconName::GitPullRequest, Tone::Green, "Open"),
+            (PrState::Merged, IconName::GitMerge, Tone::Magenta, "Merged"),
+            (
+                PrState::Closed,
+                IconName::GitPullRequestClosed,
+                Tone::Red,
+                "Closed",
+            ),
+        ];
+        for (state, icon, tone, label) in expected {
+            item.state = state;
+            assert_eq!(super::state_icon(&item), (icon, tone));
+            assert_eq!(super::state_label(&item), label, "the text stays");
+            assert_eq!(
+                super::state_glyph(&item).tone,
+                tone,
+                "rows use the same colour"
+            );
+        }
+    }
 
     #[test]
     fn reviewer_states_have_their_panel_glyph_and_tag() {

@@ -7,9 +7,10 @@ use gpui_kit::{
     AnyElement, App, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, div, px,
 };
+use subspace_framework::dashboard::detail_list::DetailList;
 use subspace_framework::dashboard::list::{self, Body};
 use subspace_framework::dashboard::tabs::{self, TabSpec};
-use subspace_framework::dashboard::{Tokens, feedback, workspace};
+use subspace_framework::dashboard::{Dashboard, Tokens, feedback, workspace};
 
 use crate::graph::GraphJob;
 use crate::model::{Record, View};
@@ -213,7 +214,7 @@ fn sections(record: &Record, detail: &RunDetail, cx: &App) -> Vec<AnyElement> {
             }),
     );
     if record.run.is_some() {
-        parts.push(jobs(detail, cx));
+        parts.push(jobs(&record.key, detail, cx));
     }
     parts.extend(job_log(&detail.log, &tokens, cx));
     parts
@@ -271,16 +272,16 @@ fn properties(record: &Record, cx: &App) -> AnyElement {
 }
 
 /// Each job with its result and its steps.
-fn jobs(detail: &RunDetail, cx: &App) -> AnyElement {
+fn jobs(key: &str, detail: &RunDetail, cx: &App) -> AnyElement {
     let tokens = Tokens::current(cx);
     let section = workspace::section("Jobs", cx);
-    let section = if detail.loading {
+    let section = if detail.first_load() {
         section.child(feedback::loading_line(
             &tokens,
             "actions-run-page-loading",
             "Loading jobs…",
         ))
-    } else if let Some(error) = &detail.error {
+    } else if let Some(error) = detail.blocking_error() {
         section.child(feedback::empty_line(
             &tokens,
             "actions-run-page-error",
@@ -293,7 +294,20 @@ fn jobs(detail: &RunDetail, cx: &App) -> AnyElement {
             "No jobs yet. A queued run may not have started.",
         ))
     } else {
-        section.children(detail.jobs.iter().map(|job| job_block(job, &tokens)))
+        // A loaded list folds like any detail list, under its own header. A
+        // failed refresh keeps the jobs and says so under them.
+        return DetailList::new("actions-run-page-jobs", "Jobs", <Actions as Dashboard>::ID)
+            .subject(key.to_owned())
+            .children(detail.jobs.iter().map(|job| job_block(job, &tokens)))
+            .children(detail.refresh_error().map(|error| {
+                feedback::empty_line(
+                    &tokens,
+                    "actions-run-page-stale",
+                    format!("Jobs not refreshed: {error}"),
+                )
+                .into_any_element()
+            }))
+            .into_any_element();
     };
     section.test_support().into_any_element()
 }

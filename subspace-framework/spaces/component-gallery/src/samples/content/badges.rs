@@ -3,6 +3,7 @@
 use gpui_kit::{Context, Window};
 use subspace_dashboard::badge::{self, Pill, PillTone};
 use subspace_dashboard::{Tokens, Tone};
+use subspace_lucide::IconName;
 
 use crate::ComponentGallery;
 use crate::samples::{Sample, sample};
@@ -21,12 +22,7 @@ pub(crate) fn pills(
         ("Danger", "101 / 100 lines", PillTone::Danger),
     ]
     .into_iter()
-    .map(|(state, text, tone)| {
-        sample(
-            state,
-            Pill::new(format!("gallery-sample:pill:{state}"), text).tone(tone),
-        )
-    })
+    .map(|(state, text, tone)| sample(state, Pill::new(pill_id(state), text).tone(tone)))
     .chain(
         [
             ("Hue: blue, a captain", "CAPTAIN", Tone::Blue),
@@ -37,14 +33,38 @@ pub(crate) fn pills(
             ),
         ]
         .into_iter()
-        .map(|(state, text, hue)| {
-            sample(
-                state,
-                Pill::new(format!("gallery-sample:pill:{state}"), text).hue(hue),
-            )
-        }),
+        .map(|(state, text, hue)| sample(state, Pill::new(pill_id(state), text).hue(hue))),
     )
+    .chain(state_pills())
     .collect()
+}
+
+/// State pills, as a pull request's: the tone draws the glyph and outline,
+/// and the label stays in the foreground.
+fn state_pills() -> impl Iterator<Item = Sample> {
+    [
+        (
+            "State: draft",
+            "Draft",
+            IconName::GitPullRequestDraft,
+            Tone::Muted,
+        ),
+        ("State: open", "Open", IconName::GitPullRequest, Tone::Green),
+        ("State: merged", "Merged", IconName::GitMerge, Tone::Magenta),
+        (
+            "State: closed",
+            "Closed",
+            IconName::GitPullRequestClosed,
+            Tone::Red,
+        ),
+    ]
+    .into_iter()
+    .map(|(state, text, icon, hue)| {
+        sample(
+            state,
+            Pill::new(pill_id(state), text).hue(hue).icon(icon).state(),
+        )
+    })
 }
 
 pub(in crate::samples) fn badges(
@@ -61,4 +81,9 @@ pub(in crate::samples) fn badges(
         ),
         sample("Key hint", badge::badge("3", tokens.select, tokens.muted)),
     ]
+}
+
+/// The id of the pill sample named `state`.
+fn pill_id(state: &str) -> String {
+    format!("gallery-sample:pill:{state}")
 }

@@ -8,27 +8,38 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, div,
 };
 use subspace_framework::client_github::model::GhItemDetail;
+use subspace_framework::dashboard::detail_list::DetailList;
 use subspace_framework::dashboard::workspace;
-use subspace_framework::dashboard::{Tokens, avatar, links, truncated};
+use subspace_framework::dashboard::{Dashboard, Tokens, avatar, links, truncated};
 
+use crate::Github;
 use crate::peek::{self, StatusRow};
 
 /// Reviewers: one row per reviewer with its status, "…" until the details
 /// load, or "None".
-pub(super) fn reviewers(detail: Option<&GhItemDetail>, cx: &App) -> AnyElement {
+pub(super) fn reviewers(key: &str, detail: Option<&GhItemDetail>, cx: &App) -> AnyElement {
     let tokens = Tokens::current(cx);
     let section = workspace::section("Reviewers", cx);
-    let section = match detail {
-        None => section.child(quiet("…", &tokens)),
-        Some(detail) if detail.reviewers.is_empty() => section.child(quiet("None", &tokens)),
-        Some(detail) => section.children(
+    match detail {
+        None => section.child(quiet("…", &tokens)).into_any_element(),
+        Some(detail) if detail.reviewers.is_empty() => {
+            section.child(quiet("None", &tokens)).into_any_element()
+        }
+        // A list of reviewers folds like any other detail list.
+        Some(detail) => DetailList::new(
+            "gh-inspector-reviewers",
+            "Reviewers",
+            <Github as Dashboard>::ID,
+        )
+        .subject(key.to_owned())
+        .children(
             peek::reviewer_rows(detail)
                 .into_iter()
                 .enumerate()
                 .map(|(index, row)| status_row("gh-reviewer", index, row, true, &tokens)),
-        ),
-    };
-    section.into_any_element()
+        )
+        .into_any_element(),
+    }
 }
 
 fn quiet(text: &'static str, tokens: &Tokens) -> Div {

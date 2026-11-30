@@ -59,7 +59,7 @@ fn title(title: SharedString, tokens: &Tokens, cx: &App) -> impl IntoElement {
         heading_font(cx),
         tokens,
     )
-    .text_color(tokens.accent)
+    .text_color(tokens.accent_text())
     .test_support()
 }
 

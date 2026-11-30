@@ -11,9 +11,10 @@ use gpui_kit::{
     TestSupportExt as _, div, px,
 };
 use subspace_framework::client_github::copilot_agents::TaskDetail;
+use subspace_framework::dashboard::detail_list::DetailList;
 use subspace_framework::dashboard::list::{self, Detail, Section};
 use subspace_framework::dashboard::workspace::{READING_WIDTH_PX, fact, section, text_edge};
-use subspace_framework::dashboard::{Tokens, feedback, rich};
+use subspace_framework::dashboard::{Dashboard, Tokens, feedback, rich};
 
 use crate::keys::RetrySessions;
 use crate::model::Kind;
@@ -136,8 +137,13 @@ impl CopilotAgents {
     /// The pane's content while the opened item's tab shows.
     pub(crate) fn item_page(&self, key: &str, cx: &mut Context<Self>) -> AnyElement {
         let tokens = Tokens::current(cx);
+        let sessions = self
+            .loaded_detail(key)
+            .map_or(0, |detail| detail.sessions.len());
         let body = match (self.row(key), self.item_detail(key)) {
-            (Some(row), Some(detail)) => reading(&detail, &peek::status(&row.state), &tokens, cx),
+            (Some(row), Some(detail)) => {
+                reading(&detail, &peek::status(&row.state), sessions, &tokens, cx)
+            }
             _ => vec![
                 feedback::empty_line(&tokens, "github-copilot-agents-item-gone", GONE)
                     .into_any_element(),
@@ -169,16 +175,35 @@ impl CopilotAgents {
 }
 
 /// The opened item in reading order: its title and status, its
-/// properties, then its sections.
-fn reading(detail: &Detail, status: &peek::Status, tokens: &Tokens, cx: &App) -> Vec<AnyElement> {
+/// properties, then its sections. The last `sessions` sections are the
+/// task's sessions, one list that folds like any detail list.
+fn reading(
+    detail: &Detail,
+    status: &peek::Status,
+    sessions: usize,
+    tokens: &Tokens,
+    cx: &App,
+) -> Vec<AnyElement> {
     let mut parts = vec![heading(detail, status, tokens), properties(detail, cx)];
+    let split = detail.sections.len().saturating_sub(sessions);
+    let mut sections = detail.sections.iter().enumerate();
     parts.extend(
-        detail
-            .sections
-            .iter()
-            .enumerate()
+        sections
+            .by_ref()
+            .take(split)
             .map(|(index, part)| prose(&detail.id, index, part, tokens)),
     );
+    if sessions > 0 {
+        let list = DetailList::new(
+            "github-copilot-agents-sessions",
+            "Sessions",
+            <CopilotAgents as Dashboard>::ID,
+        )
+        .subject(detail.id.clone())
+        .count(sessions)
+        .children(sections.map(|(index, part)| prose(&detail.id, index, part, tokens)));
+        parts.push(v_flex().gap_6().child(list).into_any_element());
+    }
     parts
 }
 

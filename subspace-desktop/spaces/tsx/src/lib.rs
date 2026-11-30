@@ -3,14 +3,20 @@
 //! workspace shell around them stays GPUI Kit. A package reads the system
 //! only through the capabilities its user granted in Settings.
 
+mod drafts;
 mod fields;
 mod grant;
+mod guard;
 mod host;
 mod manage;
 mod run;
 mod saved;
 mod store;
+mod studio;
+mod studio_view;
 mod theme;
+mod toolchain;
+mod tools;
 mod view;
 
 #[cfg(test)]
@@ -46,6 +52,10 @@ pub(crate) enum Content {
     LaunchFailed(String),
     Failed(String),
     Running,
+    /// A draft with no build yet.
+    NotBuilt,
+    /// A draft whose last build failed, with its output.
+    BuildFailed(String),
 }
 
 /// The TSX Spaces Space.
@@ -55,12 +65,26 @@ pub struct TsxSpaces {
     saved: Saved,
     /// `None` while the packages are read and verified.
     packages: Option<Vec<Installed>>,
+    /// The drafts, while developer mode is on.
+    drafts: Vec<drafts::Draft>,
     selected: Option<PathBuf>,
     running: Option<Running>,
     /// Why the last install, removal or build record failed.
     notice: Option<String>,
     /// Why the selected package could not start.
     launch_error: Option<String>,
+    /// The selected draft, while developer mode is on.
+    selected_draft: Option<drafts::Name>,
+    tab: studio::Tab,
+    source: Option<studio::Source>,
+    output: Option<studio::Output>,
+    output_shown: bool,
+    /// The build or test run under way.
+    working: Option<toolchain::Log>,
+    /// The output of the selected draft's last failed build.
+    build_failure: Option<String>,
+    /// When the running draft's bundle was built.
+    draft_stamp: Option<std::time::SystemTime>,
     /// The latest refresh: results of earlier ones are dropped.
     generation: u64,
     /// The latest refresh, for the background reads: only its inventory is
@@ -87,6 +111,9 @@ impl TsxSpaces {
         let Some(packages) = &self.packages else {
             return Content::Loading;
         };
+        if let Some(draft) = self.selected_draft() {
+            return self.draft_content(draft);
+        }
         if packages.is_empty() {
             return Content::Empty;
         }
@@ -104,6 +131,23 @@ impl TsxSpaces {
         }
     }
 
+    fn draft_content(&self, draft: &drafts::Draft) -> Content {
+        if let Some(output) = &self.build_failure {
+            return Content::BuildFailed(output.clone());
+        }
+        match (&self.running, &self.launch_error) {
+            (Some(running), _) => match running.failure.borrow().clone() {
+                Some(failure) => Content::Failed(failure),
+                None => Content::Running,
+            },
+            (None, Some(reason)) => Content::LaunchFailed(reason.clone()),
+            (None, None) if waits_for_grant(&draft.identity, &self.saved) => {
+                Content::NeedsGrant(draft.identity.declared.clone())
+            }
+            (None, None) => Content::NotBuilt,
+        }
+    }
+
     /// Reads Settings and the installed packages again, off the UI thread.
     fn refresh(&mut self, force: bool, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(config), Some(paths)) = (self.config_file.clone(), self.paths()) else {
@@ -117,18 +161,20 @@ impl TsxSpaces {
         let task = cx.background_spawn(async move {
             let saved = saved::load(&config);
             let packages = store::installed(&paths, &saved.roots);
+            let drafts = listed_drafts(&paths, &saved);
             store::locked(|| {
                 if latest.load(Ordering::SeqCst) == generation {
-                    fields::write_inventory(&paths, &packages);
+                    fields::write_inventory(&paths, &packages, &drafts);
                 }
             });
-            (saved, packages)
+            (saved, packages, drafts)
         });
         cx.spawn_in(window, async move |this, cx| {
-            let (saved, packages) = task.await;
+            let (saved, packages, drafts) = task.await;
             this.update_in(cx, |this, window, cx| {
                 // A later refresh read newer Settings: this result is stale.
                 if this.generation == generation {
+                    this.drafts = drafts;
                     this.show(saved, packages, force, window, cx);
                 }
             })
@@ -146,11 +192,27 @@ impl TsxSpaces {
         cx: &mut Context<Self>,
     ) {
         self.saved = saved;
+        // Developer mode off, or the draft deleted: its selection goes.
+        self.selected_draft = self
+            .selected_draft
+            .take()
+            .filter(|name| self.drafts.iter().any(|draft| &draft.name == name));
+        if self.selected_draft.is_none()
+            && matches!(
+                self.source.as_ref().map(|s| &s.owner),
+                Some(studio::Owner::Draft(_))
+            )
+        {
+            self.source = None;
+        }
         let keep = self
             .selected
             .clone()
             .filter(|file| packages.iter().any(|package| &package.file == file));
-        self.selected = keep.or_else(|| packages.first().map(|package| package.file.clone()));
+        self.selected = match self.selected_draft {
+            Some(_) => None,
+            None => keep.or_else(|| packages.first().map(|package| package.file.clone())),
+        };
         self.packages = Some(packages);
         if !force && self.runs_selection() {
             self.show_running(cx);
@@ -162,6 +224,10 @@ impl TsxSpaces {
     /// Whether what runs is the selected package as verified now, with the
     /// grants Settings holds now.
     fn runs_selection(&self) -> bool {
+        if let (Some(running), Some(draft)) = (&self.running, self.selected_draft()) {
+            return running.app_id == draft.identity.app_id
+                && running.granted == draft.identity.granted(&self.saved);
+        }
         let (Some(running), Some(Ok(verified))) = (
             &self.running,
             self.selected_package().map(|package| &package.state),
@@ -190,6 +256,10 @@ impl TsxSpaces {
             running.stop(cx);
         }
         self.launch_error = None;
+        if let Some(draft) = self.selected_draft().cloned() {
+            self.restart_draft(&draft, window, cx);
+            return;
+        }
         let (Some(paths), Some(Ok(verified))) = (
             self.paths(),
             self.selected_package().map(|package| package.state.clone()),
@@ -197,29 +267,65 @@ impl TsxSpaces {
             cx.notify();
             return;
         };
-        let granted = verified.identity.granted(&self.saved);
-        let waits_for_grant = !verified.identity.declared.is_empty() && granted.is_empty();
-        if !waits_for_grant {
-            self.launch(&verified, granted, &paths, window, cx);
+        if !waits_for_grant(&verified.identity, &self.saved) {
+            let granted = verified.identity.granted(&self.saved);
+            if self.launch(run::Launch::package(&verified), granted, &paths, window, cx) {
+                self.accept(verified.clone(), paths.clone(), cx);
+            }
         }
         cx.notify();
     }
 
+    /// Starts the selected draft's last build, if it has one and is allowed
+    /// what it asks for.
+    fn restart_draft(
+        &mut self,
+        draft: &drafts::Draft,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.draft_stamp = toolchain::stamp(&draft.dir);
+        // The last build, whoever ran it: the app's Run or an agent's tool.
+        self.build_failure = toolchain::failed_build(draft);
+        let Some(paths) = self.paths() else {
+            return;
+        };
+        if self.build_failure.is_some() || waits_for_grant(&draft.identity, &self.saved) {
+            cx.notify();
+            return;
+        }
+        if let Ok(built) = toolchain::built(draft) {
+            toolchain::clear_runtime(draft);
+            match run::Launch::draft(draft, built) {
+                Ok(launch) => {
+                    let granted = draft.identity.granted(&self.saved);
+                    self.launch(launch, granted, &paths, window, cx);
+                }
+                Err(reason) => self.launch_error = Some(reason),
+            }
+        }
+        cx.notify();
+    }
+
+    /// Starts `launch`; whether it started.
     fn launch(
         &mut self,
-        verified: &store::Verified,
+        launch: run::Launch,
         granted: Vec<subspace_tsx_system::Tier>,
         paths: &Paths,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        match run::start(verified, granted, paths, window, cx) {
+    ) -> bool {
+        match run::start(launch, granted, paths, window, cx) {
             Ok(mut running) => {
                 running.set_visible(self.visible, cx);
                 self.running = Some(running);
-                self.accept(verified.clone(), paths.clone(), cx);
+                true
             }
-            Err(reason) => self.launch_error = Some(reason),
+            Err(reason) => {
+                self.launch_error = Some(reason);
+                false
+            }
         }
     }
 
@@ -243,7 +349,13 @@ impl TsxSpaces {
     pub(crate) fn select(&mut self, file: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         if self.selected.as_ref() != Some(&file) {
             self.selected = Some(file);
+            self.selected_draft = None;
+            self.build_failure = None;
+            self.source = None;
             self.restart(window, cx);
+            if self.tab == studio::Tab::Source {
+                self.open_source(window, cx);
+            }
         }
     }
 
@@ -268,7 +380,16 @@ impl TsxSpaces {
                 .or_else(subspace_framework::core::config::path),
             saved: Saved::default(),
             packages: None,
+            drafts: Vec::new(),
             selected: None,
+            selected_draft: None,
+            tab: studio::Tab::Panel,
+            source: None,
+            output: None,
+            output_shown: true,
+            working: None,
+            build_failure: None,
+            draft_stamp: None,
             running: None,
             notice: None,
             launch_error: None,
@@ -307,9 +428,15 @@ impl Dashboard for TsxSpaces {
         BoardArtwork::new(&[("icons/tsx.svg", include_bytes!("../assets/tsx.svg"))]);
     const HELP_MARKDOWN: &'static str = include_str!("../help.md");
 
+    fn agent_tools(
+        environment: &subspace_framework::agent_tools::ToolEnvironment,
+    ) -> Vec<std::sync::Arc<dyn subspace_framework::agent_tools::AgentTool>> {
+        tools::agent_tools(environment)
+    }
+
     fn settings() -> BoardSettings {
         BoardSettings {
-            description: "Runs signed TSX packages built with [nsh](https://nsh.dev) as native Spaces. A package installs only if one of the roots below signed its key, and reads this computer only through the capabilities you allow. Experimental.",
+            description: "Runs signed TSX packages built with [nsh](https://nsh.dev) as native Spaces. A package installs only if one of the roots below signed its key, and reads this computer only through the capabilities you allow. Developer mode also runs unsigned drafts you edit in the Space or with Copilot and MCP clients. Experimental.",
             ..Default::default()
         }
     }
@@ -319,6 +446,7 @@ impl Dashboard for TsxSpaces {
         run::follow_theme(cx);
         let mut this = Self::empty(cx);
         this.refresh(true, window, cx);
+        Self::watch_builds(window, cx);
         this
     }
 
@@ -350,13 +478,18 @@ impl Dashboard for TsxSpaces {
     fn docks(&self, _cx: &App) -> SpaceDocks {
         SpaceDocks {
             navigator: Some(self.navigator),
-            inspector: None,
+            // The Output panel, for a draft.
+            inspector: self.selected_draft.is_some().then_some(self.output_shown),
         }
     }
 
     fn toggle_dock(&mut self, dock: SpaceDock, _window: &mut Window, cx: &mut Context<Self>) {
-        if dock == SpaceDock::Navigator {
-            self.toggle_navigator(cx);
+        match dock {
+            SpaceDock::Navigator => self.toggle_navigator(cx),
+            SpaceDock::Inspector => {
+                self.output_shown = !self.output_shown;
+                cx.notify();
+            }
         }
     }
 
@@ -367,6 +500,20 @@ impl Dashboard for TsxSpaces {
     fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.notice = None;
         self.refresh(true, window, cx);
+    }
+}
+
+/// Whether a package or draft declares capabilities and none is allowed.
+fn waits_for_grant(identity: &grant::Identity, saved: &Saved) -> bool {
+    !identity.declared.is_empty() && identity.granted(saved).is_empty()
+}
+
+/// The drafts, when developer mode is on; none when it is off.
+fn listed_drafts(paths: &Paths, saved: &Saved) -> Vec<drafts::Draft> {
+    if saved.developer_mode {
+        drafts::Drafts::of(paths).list()
+    } else {
+        Vec::new()
     }
 }
 
@@ -383,7 +530,10 @@ fn running_matches(running: (&String, &Vec<Tier>), current: (&String, &Vec<Tier>
 
 #[cfg(test)]
 mod tests {
-    use super::{reads_settings_again, running_matches};
+    use super::{listed_drafts, reads_settings_again, running_matches};
+    use crate::drafts::{Drafts, Name, Origin, Template};
+    use crate::saved::Saved;
+    use crate::store::Paths;
     use subspace_tsx_system::Tier;
 
     #[test]
@@ -400,5 +550,24 @@ mod tests {
         assert!(running_matches((&hash, &all), (&hash, &all)));
         assert!(!running_matches((&hash, &all), (&hash, &fewer)));
         assert!(!running_matches((&hash, &all), (&other, &all)));
+    }
+
+    #[test]
+    fn with_developer_mode_off_no_draft_is_listed_or_runs() {
+        let folder = tempfile::tempdir().unwrap();
+        let paths = Paths::beside(&folder.path().join("config.json"));
+        Drafts::of(&paths)
+            .create(
+                &Name::parse("panel").unwrap(),
+                Origin::Template(Template::Minimal),
+            )
+            .unwrap();
+        let off = Saved::default();
+        assert!(listed_drafts(&paths, &off).is_empty());
+        let on = Saved {
+            developer_mode: true,
+            ..Saved::default()
+        };
+        assert_eq!(listed_drafts(&paths, &on).len(), 1);
     }
 }

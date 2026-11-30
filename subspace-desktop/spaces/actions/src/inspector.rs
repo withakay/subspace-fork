@@ -10,20 +10,20 @@ use gpui_kit::{
     AnyElement, App, ClickEvent, Context, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, Styled as _, TestSupportExt as _, div,
 };
-use subspace_framework::dashboard::action::{Intent, action_button, icon_button};
+use subspace_framework::dashboard::action::Intent;
+use subspace_framework::dashboard::detail_list::DetailList;
 use subspace_framework::dashboard::rich::plain_text;
-use subspace_framework::dashboard::{
-    Tokens, dates, feedback, heading_font, links, list, workspace,
-};
-use subspace_framework::lucide::IconName;
+use subspace_framework::dashboard::{Dashboard, Tokens, dates, feedback, heading_font, workspace};
 
 use crate::graph::GraphJob;
 use crate::model::{Record, Review, View};
 use crate::{Actions, lanes, rows, toolbar, writes};
 
+mod header;
 mod job;
 mod words;
 
+use header::{detail_controls, detail_header};
 use job::job_inspector;
 
 pub(crate) use words::{
@@ -61,54 +61,15 @@ pub(crate) fn render(this: &Actions, cx: &mut Context<Actions>) -> Option<worksp
                 .child(empty),
         );
     };
-    let mut inspector = workspace::Inspector::new("actions-inspector", title(record, this.view));
-    if this.opened().is_none() {
-        inspector = inspector.action(open_button(&record.key, cx));
-    }
-    let inspector = match github_button(record) {
-        Some(github) => inspector.action(github),
-        None => inspector,
-    };
-    let inspector = inspector
-        .on_close("Close inspector", close)
+    let inspector = workspace::Inspector::new("actions-inspector", title(record, this.view))
+        .detail_header(
+            detail_header(this, record),
+            detail_controls(this, record, cx),
+        )
         .children(body(this, record, cx));
     Some(match record.run {
         Some(_) => inspector.footer(footer(this, this.write_target())),
         None => inspector,
-    })
-}
-
-/// Open: the record in a tab beside the view, as Enter or a double click.
-fn open_button(key: &str, cx: &mut Context<Actions>) -> AnyElement {
-    let key = key.to_owned();
-    action_button(
-        "actions-inspector-open",
-        Intent::Neutral,
-        Some(IconName::ArrowUpRight),
-        "Open",
-    )
-    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-        list::update(this, cx, |list| {
-            list.reveal(&key);
-        });
-    }))
-    .into_any_element()
-}
-
-/// The record's page on GitHub, when it has one.
-fn github_button(record: &Record) -> Option<AnyElement> {
-    let link = record.link.clone();
-    (!link.is_empty()).then(|| {
-        icon_button(
-            "actions-inspector-github",
-            Intent::Quiet,
-            IconName::ExternalLink,
-            "Open on GitHub",
-        )
-        .on_click(move |_, _, cx| {
-            _ = links::open(&link, cx);
-        })
-        .into_any_element()
     })
 }
 
@@ -218,13 +179,13 @@ fn jobs(this: &Actions, record: &Record, cx: &App) -> AnyElement {
         .as_ref()
         .zip(record.run.as_ref())
         .is_some_and(|(shown, run)| shown.repo == run.repo && shown.id == run.id);
-    let section = if !current || detail.loading {
+    let section = if !current || detail.first_load() {
         section.child(feedback::loading_line(
             &tokens,
             "actions-jobs-loading",
             "Loading jobs…",
         ))
-    } else if let Some(error) = &detail.error {
+    } else if let Some(error) = detail.blocking_error() {
         section.child(feedback::empty_line(
             &tokens,
             "actions-jobs-error",
@@ -237,7 +198,20 @@ fn jobs(this: &Actions, record: &Record, cx: &App) -> AnyElement {
             "No jobs yet. A queued run may not have started.",
         ))
     } else {
-        section.children(detail.jobs.iter().map(|job| job_row(job, &tokens)))
+        // A loaded list folds like any detail list, under its own header. A
+        // failed refresh keeps the jobs and says so under them.
+        return DetailList::new("actions-jobs", "Jobs", <Actions as Dashboard>::ID)
+            .subject(record.key.clone())
+            .children(detail.jobs.iter().map(|job| job_row(job, &tokens)))
+            .children(detail.refresh_error().map(|error| {
+                feedback::empty_line(
+                    &tokens,
+                    "actions-jobs-stale",
+                    format!("Jobs not refreshed: {error}"),
+                )
+                .into_any_element()
+            }))
+            .into_any_element();
     };
     section.test_support().into_any_element()
 }

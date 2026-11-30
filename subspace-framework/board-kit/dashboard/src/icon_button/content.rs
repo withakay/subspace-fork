@@ -14,6 +14,7 @@ pub(super) struct Content {
     pub(super) icon: Option<Icon>,
     pub(super) label: Option<SharedString>,
     pub(super) loading: bool,
+    pub(super) spins_glyph: bool,
     pub(super) children: Vec<AnyElement>,
     /// A quiet button's glyph and text colour under the pointer.
     pub(super) hover_glyph: Option<Hsla>,
@@ -131,6 +132,7 @@ pub(super) fn compose(mut button: Button, content: Content, geometry: Geometry) 
                     icon,
                     size: geometry.glyph,
                     loading: content.loading,
+                    spins: content.spins_glyph,
                 })
             })
             .children(label)
@@ -143,6 +145,7 @@ struct Glyph {
     icon: Icon,
     size: Rems,
     loading: bool,
+    spins: bool,
 }
 
 impl RenderOnce for Glyph {
@@ -150,6 +153,7 @@ impl RenderOnce for Glyph {
         let glyph = if self.loading {
             // Spinner's typed Size API takes resolved pixels, unlike Icon's Styled API.
             Spinner::new()
+                .when(self.spins, |spinner| spinner.icon(self.icon.clone()))
                 .with_size(Size::Size(self.size.to_pixels(window.rem_size())))
                 .into_any_element()
         } else {

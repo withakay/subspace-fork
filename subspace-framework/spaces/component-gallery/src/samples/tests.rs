@@ -157,6 +157,7 @@ fn choice_and_input_builders_caption_every_state(cx: &mut TestAppContext) {
     let items = captions(cx, |g, t, w, cx| {
         vec![
             choices::segmented_controls(g, t, w, cx),
+            choices::lozenges::lozenge_groups(g, t, w, cx),
             choices::tab_bars(g, t, w, cx),
             choices::dock::samples(g, t, w, cx),
             choices::unread_marks(g, t, w, cx),
@@ -230,6 +231,7 @@ fn content_and_list_builders_caption_every_state(cx: &mut TestAppContext) {
     let items = captions(cx, |g, t, w, cx| {
         vec![
             content::activity_marks(g, t, w, cx),
+            content::gpu_cube::samples(g, t, w, cx),
             content::disclosure::samples(g, t, w, cx),
             content::badges(g, t, w, cx),
             content::reference_cards(g, t, w, cx),
@@ -251,6 +253,7 @@ fn content_and_list_builders_caption_every_state(cx: &mut TestAppContext) {
             content::group(g, t, w, cx),
             lists::list_render(g, t, w, cx),
             lists::group_captions(g, t, w, cx),
+            lists::detail_lists(g, t, w, cx),
             lists::native_grid(g, t, w, cx),
             lists::chart(g, t, w, cx),
         ]

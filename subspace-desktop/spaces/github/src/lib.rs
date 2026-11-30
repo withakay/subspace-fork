@@ -105,6 +105,10 @@ actions!(
         CollapseGroup,
         /// Expand the repository.
         ExpandGroup,
+        /// The next pull request in the list, past repository headers.
+        NextPullRequest,
+        /// The previous pull request in the list, past repository headers.
+        PreviousPullRequest,
     ]
 );
 
@@ -114,6 +118,7 @@ const KEYS: &[KeyHelp] = &[
         "j / k",
         "Next / previous row (on a page: next / previous pull request)",
     ),
+    KeyHelp::new("↓ / ↑", "Next / previous pull request"),
     KeyHelp::new(
         "Enter",
         "Open the pull request's page; on a repository, collapse or expand it",
@@ -226,18 +231,25 @@ impl Account {
         section: &'static str,
         mut response: subspace_framework::client_github::model::SectionResponse,
         started: Instant,
-    ) {
+    ) -> bool {
         model::preserve_written_state(&mut response.items, &self.state_writes, started);
-        self.sections.insert(
-            section,
-            SectionData {
-                total: response.total,
-                items: response.items,
-                at: model::now_millis(),
-            },
-        );
         self.status.insert(section, SectionStatus::Idle);
         self.unconfirmed.remove(section);
+        let at = model::now_millis();
+        if let Some(old) = self.sections.get_mut(section)
+            && old.total == response.total
+            && old.items == response.items
+        {
+            old.at = at;
+            return false;
+        }
+        let fresh = SectionData {
+            total: response.total,
+            items: response.items,
+            at,
+        };
+        self.sections.insert(section, fresh);
+        true
     }
 
     /// Keeps showing every section but stops it answering other Spaces
@@ -258,7 +270,8 @@ impl Account {
         true
     }
 
-    fn apply_read_detail(&mut self, mut detail: GhItemDetail, started: Instant) {
+    /// Whether the detail differs from the one shown.
+    fn apply_read_detail(&mut self, mut detail: GhItemDetail, started: Instant) -> bool {
         model::preserve_written_state(
             std::slice::from_mut(&mut detail.item),
             &self.state_writes,
@@ -267,7 +280,9 @@ impl Account {
         self.detail_errors.remove(&detail.item.key);
         self.unconfirmed_details.remove(&detail.item.key);
         patch_sections(&mut self.sections, &detail.item);
+        let changed = self.details.get(&detail.item.key) != Some(&detail);
         self.details.insert(detail.item.key.clone(), detail);
+        changed
     }
 
     fn apply_written_state(&mut self, item: &GhItem, fresh: Option<GhItemDetail>) {
@@ -346,6 +361,8 @@ pub struct Github {
     diff: Option<(Entity<DiffView>, Subscription)>,
     now: i64,
     _detail_task: Option<Task<()>>,
+    /// A pull request's detail is being read: Reload turns.
+    reading_detail: bool,
     _search_selection: Option<Task<()>>,
     search_scope: Option<subspace_framework::dashboard::full_text::Scope>,
     retained_watch: Option<Task<()>>,
@@ -362,6 +379,9 @@ pub struct Github {
     /// Whether the inspector (the detail panel) shows; stored as
     /// `github.inspector`.
     inspector_open: bool,
+    /// The inspector shows the full detail (properties, reviewers, actions,
+    /// checks, the description and the activity) rather than the summary.
+    full_detail: bool,
     /// The one repository the list shows, if any. Kept in memory only.
     repo_filter: Option<String>,
     /// The workspace's text edge, read at each render for the list's rows.
@@ -445,18 +465,25 @@ impl Github {
     // ---- Rows, search and stored choices ---------------------------------------------
 
     fn rebuild(&mut self, cx: &mut Context<Self>) {
+        self.rebuild_lists();
+        cx.notify();
+    }
+
+    /// Rows, status and search from the loaded data; whether the list changed.
+    fn rebuild_lists(&mut self) -> bool {
         self.now = model::now_seconds();
         let account = self.account.clone().unwrap_or_default();
         let groups = rows::groups(self.section_items(), &account, self.now);
         let mut groups = repo_filter::apply(groups, self.repo_filter.as_deref());
         search_index::append_retained(self, &mut groups);
         navigation::append(self, &mut groups);
-        self.list.set_groups(groups);
+        let mut changed = self.list.set_groups(groups);
         // Stored folds apply to the repositories now shown.
         for group in self.list.groups().to_vec() {
             let want = self.collapsed.iter().any(|key| key == group.key.as_ref());
             if self.list.is_folded(&group.key) != want {
                 self.list.toggle(&group.key);
+                changed = true;
             }
         }
         let status = self
@@ -484,7 +511,7 @@ impl Github {
             (_, _, false) if self.accounts_error.is_none() => LoadStatus::Loading,
             _ => LoadStatus::Ready,
         };
-        self.list.set_status(list_status);
+        changed |= self.list.set_status(list_status);
         let items: Vec<(subspace_framework::dashboard::SearchDoc, Row)> = self
             .account_data()
             .map(|data| {
@@ -495,7 +522,7 @@ impl Github {
             })
             .unwrap_or_default();
         self.search = Rc::new(ItemSearch::new(items));
-        cx.notify();
+        changed
     }
 
     /// Keeps `github.collapsed` in step with the folds the list shows.
@@ -674,21 +701,26 @@ impl Github {
                 }
                 let account = this.data.entry(account_key).or_default();
                 let loaded = result.is_ok();
-                match result {
+                let stored = match result {
                     Ok(response) => account.apply_section(section, response, started),
                     Err(error) => {
                         account
                             .status
                             .insert(section, SectionStatus::Failed(error_text(&error)));
+                        true
                     }
-                }
+                };
                 account.reloading_sections &= account.loading();
                 if loaded {
                     this.save_cache(cx);
                     references::section_landed(this, &login, (section, tick), since, cx);
                 }
                 search_index::start_prefetch(this, cx);
-                this.rebuild(cx);
+                // The quiet refresh rule: redraw for a change, or to stop Reload.
+                let listed = this.rebuild_lists();
+                if stored || listed || !Dashboard::busy(this, cx) {
+                    cx.notify();
+                }
             });
         })
         .detach();
@@ -1490,6 +1522,24 @@ impl Github {
     }
 }
 
+impl Github {
+    /// Whether the inspector shows the full detail of the selected pull
+    /// request rather than its summary.
+    // qual:api - an app that shows the PRs Space reads it.
+    pub fn full_detail(&self) -> bool {
+        self.full_detail
+    }
+
+    /// Shows the full detail in the inspector, or the summary again.
+    // qual:api - an app that shows the PRs Space sets it.
+    pub fn set_full_detail(&mut self, full: bool, cx: &mut Context<Self>) {
+        if self.full_detail != full {
+            self.full_detail = full;
+            cx.notify();
+        }
+    }
+}
+
 impl EventEmitter<DashboardEvent> for Github {}
 
 fn configured_client(cx: &App) -> Option<Arc<Client>> {
@@ -1602,6 +1652,7 @@ impl Dashboard for Github {
             diff: None,
             now: model::now_seconds(),
             _detail_task: None,
+            reading_detail: false,
             _search_selection: None,
             search_scope: None,
             retained_watch: None,
@@ -1611,6 +1662,7 @@ impl Dashboard for Github {
             detail_prefetch: None,
             _accounts_task: None,
             navigator_open: layout::dock_open(cx, layout::NAVIGATOR_KEY),
+            full_detail: false,
             inspector_open: layout::dock_open(cx, layout::INSPECTOR_KEY),
             repo_filter: None,
             text_edge: layout::current_text_edge(cx),
@@ -1641,6 +1693,8 @@ impl Dashboard for Github {
             KeyBinding::new("y", CopyUrl, context),
             KeyBinding::new("left", CollapseGroup, context),
             KeyBinding::new("right", ExpandGroup, context),
+            KeyBinding::new("down", NextPullRequest, context),
+            KeyBinding::new("up", PreviousPullRequest, context),
         ]);
         diff::view::bind_keys(cx);
         close_pull_request::bind_keys(cx);
@@ -1713,12 +1767,13 @@ impl Dashboard for Github {
     }
 
     fn busy(&self, _cx: &App) -> bool {
-        self.account_data().is_some_and(|account| {
-            account
-                .status
-                .values()
-                .any(|status| *status == SectionStatus::Loading)
-        })
+        self.reading_detail
+            || self.account_data().is_some_and(|account| {
+                account
+                    .status
+                    .values()
+                    .any(|status| *status == SectionStatus::Loading)
+            })
     }
 
     fn subject(&self, cx: &App) -> Option<Row> {
@@ -1870,12 +1925,9 @@ impl ListDashboard for Github {
     fn row_leading(&self, row: &Row, cx: &App) -> Option<AnyElement> {
         let tokens = Tokens::current(cx);
         Some(
-            div()
+            list::glyph_slot(&row.icon, &tokens)
                 .id(SharedString::from(format!("gh-row:{}", row.key)))
                 .test_support()
-                .flex_shrink_0()
-                .text_color(tokens.glyph(&row.icon))
-                .child(row.icon.text.clone())
                 .into_any_element(),
         )
     }
@@ -1886,6 +1938,16 @@ impl ListDashboard for Github {
 
     fn list_mut(&mut self) -> &mut ListState {
         &mut self.list
+    }
+
+    /// The State property as GitHub's state pill.
+    fn prop_pill(
+        &self,
+        key: &str,
+        label: &str,
+    ) -> Option<(IconName, subspace_framework::dashboard::Tone)> {
+        let item = self.find_item(key).filter(|_| label == detail::STATE)?;
+        Some(rows::state_icon(item))
     }
 
     fn detail(&self, key: &str) -> Option<Detail> {
@@ -1977,7 +2039,11 @@ impl Github {
         let full = self.account_data().and_then(|a| a.details.get(&item.key));
         let detail = detail::detail(&item, full, self.now);
         let body = gpui_kit::component::v_flex()
-            .child(detail::props(&detail, &tokens))
+            .child(detail::props(
+                &detail,
+                Some(rows::state_icon(&item)),
+                &tokens,
+            ))
             .child(detail::panel_extra(
                 self.panel_input(&item, &tokens),
                 &tokens,
@@ -2418,9 +2484,10 @@ mod tests {
     #[test]
     fn help_lists_include_close_and_keep_the_navigation_hints() {
         let (list, diff) = (key_help(false), key_help(true));
-        assert_eq!(list.len(), 18);
+        assert_eq!(list.len(), 19);
         assert_eq!(diff.len(), 12);
-        assert_eq!(list[3].key, "1 – 4");
+        assert_eq!(list[1].key, "↓ / ↑");
+        assert_eq!(list[4].key, "1 – 4");
         assert_eq!(diff[0].key, "n / p");
         assert!(list.iter().any(|key| key.key == "x"));
         assert!(diff.iter().any(|key| key.key == "x"));

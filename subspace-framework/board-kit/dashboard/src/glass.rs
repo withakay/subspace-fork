@@ -13,10 +13,12 @@ use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as
 use gpui_kit::component::{Selectable as _, Sizable as _};
 use gpui_kit::{
     App, Background, BoxShadow, Div, ElementId, Hsla, IntoElement, ParentElement as _, Pixels,
-    Styled as _, div, linear_color_stop, linear_gradient, px,
+    Rgba, Styled as _, div, linear_color_stop, linear_gradient, px,
 };
 
 use crate::Tokens;
+use crate::accent::Mark;
+use crate::contrast::{NON_TEXT_CONTRAST, TEXT_CONTRAST};
 
 /// The fill's top and bottom alpha, relative to the `glass` tone: light
 /// gathers at the top of the capsule.
@@ -87,23 +89,79 @@ pub fn material(selected: bool, tokens: &Tokens) -> Option<Material> {
 
 /// The current destination's surface in a theme without Liquid Glass: a
 /// faint accent fill inside a one-pixel accent ring, with no shadow; `None`
-/// for every other one.
+/// for every other one. The ring keeps 3:1 ([`ring_mark`]).
 pub fn accent_material(selected: bool, tokens: &Tokens) -> Option<Material> {
     selected.then(|| Material {
-        fill: tokens.accent.opacity(ACCENT_FILL).into(),
-        edge: tokens.accent.opacity(ACCENT_RING),
+        fill: accent_fill(tokens).into(),
+        edge: ring_mark(tokens).drawn(),
         shadows: Vec::new(),
     })
 }
 
 /// Label and glyph colour: the current destination reads stronger, in the
-/// accent where the theme has no Liquid Glass.
+/// accent where the theme has no Liquid Glass. The accent keeps 4.5:1 on
+/// its fill ([`label_mark`]).
 pub fn label_color(selected: bool, tokens: &Tokens) -> Hsla {
     match (selected, tokens.controls.liquid_glass) {
         (true, true) => tokens.fg_strong,
-        (true, false) => tokens.accent,
+        (true, false) => label_mark(tokens).drawn(),
         (false, _) => tokens.fg,
     }
+}
+
+fn accent_fill(tokens: &Tokens) -> Hsla {
+    tokens.accent.opacity(ACCENT_FILL)
+}
+
+/// The surfaces a navigation capsule sits on: the top bar and the sidebar.
+fn bars(tokens: &Tokens) -> [Rgba; 2] {
+    [tokens.chrome, tokens.sidebar].map(|bar| tokens.backdrop(&[bar]))
+}
+
+/// Each bar with the current capsule's accent fill over it.
+fn filled_bars(tokens: &Tokens) -> [Rgba; 2] {
+    [tokens.chrome, tokens.sidebar].map(|bar| tokens.backdrop(&[bar, accent_fill(tokens)]))
+}
+
+/// The current destination's label and glyph on its accent fill.
+pub fn label_mark(tokens: &Tokens) -> Mark {
+    Mark::new(
+        "current Space label",
+        tokens.accent,
+        filled_bars(tokens).to_vec(),
+        TEXT_CONTRAST,
+        tokens,
+    )
+}
+
+/// The current destination's ring, against the bar and its own fill.
+pub fn ring_mark(tokens: &Tokens) -> Mark {
+    let backgrounds = bars(tokens)
+        .into_iter()
+        .chain(filled_bars(tokens))
+        .collect();
+    Mark::new(
+        "current Space ring",
+        tokens.accent.opacity(ACCENT_RING),
+        backgrounds,
+        NON_TEXT_CONTRAST,
+        tokens,
+    )
+}
+
+/// A navigation item's count on its accent badge
+/// ([`crate::badge::badge`] with the accent as its fill).
+pub fn count_mark(tokens: &Tokens) -> Mark {
+    let backgrounds = [tokens.chrome, tokens.sidebar]
+        .map(|bar| tokens.backdrop(&[bar, tokens.accent]))
+        .to_vec();
+    Mark::new(
+        "navigation count",
+        tokens.bg,
+        backgrounds,
+        TEXT_CONTRAST,
+        tokens,
+    )
 }
 
 /// One navigation destination: a capsule `height` tall that is glass when

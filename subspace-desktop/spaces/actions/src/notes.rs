@@ -78,9 +78,10 @@ fn empty_text(view: View, filters: &Filters) -> String {
 /// empty once read with nothing to show, and none when it was never read
 /// (the error banner names a failed read).
 fn note(repo: &str, view: View, filters: &Filters, progress: &Progress) -> Option<GroupNote> {
-    if progress.loading.contains(repo) {
+    let loaded = progress.loaded.contains(&loaded_key(repo, view));
+    if progress.loading.contains(repo) && !loaded {
         Some(GroupNote::Loading(loading_text(view).into()))
-    } else if progress.loaded.contains(&loaded_key(repo, view)) {
+    } else if loaded {
         Some(GroupNote::Empty(empty_text(view, filters).into()))
     } else {
         None

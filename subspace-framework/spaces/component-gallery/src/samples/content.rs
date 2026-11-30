@@ -17,6 +17,7 @@ use crate::catalog::Item;
 
 mod badges;
 pub(super) mod disclosure;
+pub(crate) mod gpu_cube;
 mod links;
 mod media;
 mod reference;
@@ -39,6 +40,13 @@ pub(crate) const ITEMS: &[Item] = &[
         source: "board-kit/dashboard/src/activity_mark.rs",
         used_in: "Active agent turns in Channels and the Subspace toolbar while the current Space is busy.",
         samples: activity_marks,
+        kit: None,
+    },
+    Item {
+        name: "gpu_view::GpuView",
+        source: "board-kit/dashboard/src/gpu_view.rs",
+        used_in: "Custom GPU rendering with wgpu, such as a Space's 3D view. Renders only on demand and stops while hidden; zero copy on macOS. Drag the cube to orbit it.",
+        samples: gpu_cube::samples,
         kit: None,
     },
     Item {
@@ -93,7 +101,7 @@ pub(crate) const ITEMS: &[Item] = &[
     Item {
         name: "badge::Pill",
         source: "board-kit/dashboard/src/badge/pill.rs",
-        used_in: "Channels composer draft limits.",
+        used_in: "Channels composer draft limits, and the PRs Space's state pill with its glyph and outline.",
         samples: pills,
         kit: None,
     },

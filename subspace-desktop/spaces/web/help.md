@@ -387,8 +387,32 @@ ZIPs contain one board at the root or inside one enclosing directory. An import
 rejects unsafe paths, links, platform-colliding entries and oversized expansion.
 The importer accepts portable ASCII package paths and ordinary ZIPs, not ZIP64
 archives. It checks the required root files, not every dynamic JavaScript asset
-reference. Limits: a 64 MiB archive, 32 MiB per file, 10,000 entries and 256 MiB
-expanded.
+reference. Limits: a 300 MiB archive by default, 32 MiB per file, 10,000 entries
+and 256 MiB expanded.
+
+For a repository with a **Board directory**, the app uses Git to fetch that
+folder at the resolved commit with a shallow, sparse checkout. Only the selected
+folder is installed. Links and submodules in that folder or its ancestors are
+not accepted. Git does not run repository hooks, filters or build commands.
+If Git is missing, the app logs that it is using the whole-repository ZIP
+instead. Other Git failures stop the import without replacing an installed board.
+
+To change the archive cap, edit the existing private configuration file:
+
+```json
+{
+  "github": {
+    "packageDownloadLimitMiB": 300
+  }
+}
+```
+
+Use a whole number from 1 through 1024. This is a config-file setting, not a
+Settings control. It applies to repository ZIPs, release ZIPs and local ZIPs.
+It does not raise the separate file, expanded-size or entry budgets. For a large
+repository, give a **Board directory** rather than downloading its whole ZIP.
+The archive cap does not bound Git transfer bytes. Git uses runtime and
+selected-content budgets.
 
 A new app import needs `subspace-board.json` and `index.html` at the selected
 board root. Existing manifest-free configured folders keep working.
@@ -549,7 +573,8 @@ services accept its origin, or that a GitHub grant authorizes later updates.
 - Menus that open over the page can appear behind it.
 - Linux has no web view. Windows runtime validation is outstanding.
 - Web Spaces have no board tools, no search items and no background refresh.
-- Package limits: 64 MiB per archive, 32 MiB per file, 256 MiB expanded, 10,000
+- Package limits: 300 MiB per archive by default, configurable up to 1024 MiB;
+  32 MiB per file, 256 MiB expanded, 10,000
   entries, paths up to 1,024 bytes and depth 32. A served file is at most 64
   MiB. A manifest is at most 256 KiB.
 - The Weather example uses free hosted services for non-commercial evaluation

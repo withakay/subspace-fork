@@ -9,11 +9,16 @@ use github_copilot_sdk::{
 };
 use serde_json::{Value, json};
 use std::sync::Arc;
+use subspace_agent_tools::call_log::{Caller, dispatch};
 use subspace_agent_tools::{AgentTool, Approval, Catalog, Invocation, Unmonitored};
+
+/// The chat whose live tool events the handler claims, so a call is logged once.
+type Tracking = Option<(super::ChatId, Arc<super::EventQueue>)>;
 
 struct SdkTool {
     tool: Arc<dyn AgentTool>,
     approval: Arc<dyn Approval>,
+    tracking: Tracking,
 }
 
 #[async_trait]
@@ -22,21 +27,30 @@ impl ToolHandler for SdkTool {
         &self,
         invocation: ToolInvocation,
     ) -> Result<ToolResult, github_copilot_sdk::Error> {
-        let outcome = self
-            .tool
-            .call(Invocation {
+        if let Some((chat, events)) = &self.tracking {
+            events.custom_tool_call(*chat, &invocation.tool_call_id);
+        }
+        let outcome = dispatch(
+            self.tool.as_ref(),
+            Invocation {
                 arguments: invocation.arguments,
                 approval: self.approval.clone(),
                 monitor: Arc::new(Unmonitored),
-            })
-            .await;
+            },
+            Caller::Copilot,
+        )
+        .await;
         Ok(result(self.tool.spec().name, outcome))
     }
 }
 
 /// Every tool skips the SDK's generic prompt: reads need none, and a write
 /// tool asks for its own exact approval of the whole batch.
-pub(super) fn definitions(catalog: &Catalog, approval: Arc<dyn Approval>) -> Vec<Tool> {
+pub(super) fn definitions(
+    catalog: &Catalog,
+    approval: Arc<dyn Approval>,
+    tracking: Tracking,
+) -> Vec<Tool> {
     catalog
         .tools()
         .iter()
@@ -49,6 +63,7 @@ pub(super) fn definitions(catalog: &Catalog, approval: Arc<dyn Approval>) -> Vec
                 .with_handler(Arc::new(SdkTool {
                     tool: tool.clone(),
                     approval: approval.clone(),
+                    tracking: tracking.clone(),
                 }))
         })
         .collect()
@@ -103,6 +118,55 @@ mod tests {
 
     struct Named(ToolSpec);
 
+    #[tokio::test]
+    async fn handler_and_live_completion_share_one_log_owner() {
+        assert_eq!(check_handler_log_ownership(false).await, 1);
+        assert_eq!(check_handler_log_ownership(true).await, 1);
+    }
+
+    async fn check_handler_log_ownership(start_first: bool) -> usize {
+        let events = Arc::new(EventQueue::default());
+        let tool = Arc::new(Named(ToolSpec {
+            name: "sdk_logging_fixture",
+            title: "Fixture",
+            description: "Fixture",
+            access: Access::Read,
+            approval: ApprovalPolicy::None,
+            arguments: Arguments::Single { fields: Vec::new() },
+        }));
+        let catalog = Catalog::new(vec![tool.clone()]).unwrap();
+        let sdk = SdkTool {
+            tool,
+            approval: Arc::new(RecordingApproval::new(false)),
+            tracking: Some((991, events.clone())),
+        };
+        let before = subspace_core::log::recent()
+            .last()
+            .map_or(0, |record| record.seq);
+        if start_first {
+            events.observe_tools(991, &json!({"type":"tool.execution_start","data":{"toolCallId":"sdk-logging-custom-call","toolName":"sdk_logging_fixture"}}), &catalog);
+        }
+        let mut invocation = ToolInvocation::default();
+        invocation.tool_call_id = "sdk-logging-custom-call".into();
+        invocation.arguments = json!({"opaque-test-key":"opaque-test-value"});
+        assert!(sdk.call(invocation).await.is_ok());
+        events.observe_tools(991, &json!({"type":"tool.execution_start","data":{"toolCallId":"sdk-logging-custom-call","toolName":"sdk_logging_fixture"}}), &catalog);
+        events.observe_tools(991, &json!({"type":"tool.execution_complete","data":{"toolCallId":"sdk-logging-custom-call","success":true}}), &catalog);
+        let records: Vec<_> = subspace_core::log::recent_after(before)
+            .into_iter()
+            .filter(|record| {
+                record.target == "agent.tools"
+                    && record
+                        .fields
+                        .iter()
+                        .any(|(key, value)| key == "tool" && value == "sdk_logging_fixture")
+            })
+            .collect();
+        let text = serde_json::to_string(&records).unwrap();
+        assert!(!text.contains("opaque-test") && text.contains("copilot_chat"));
+        records.len()
+    }
+
     #[test]
     fn bundled_help_image_uses_the_sdk_binary_envelope_only_for_help() {
         let image = subspace_agent_tools::HelpImage::new(
@@ -151,7 +215,7 @@ mod tests {
             approval: ApprovalPolicy::PerCall,
         }));
         let catalog = Catalog::new(vec![tool]).unwrap();
-        let tools = definitions(&catalog, Arc::new(RecordingApproval::new(false)));
+        let tools = definitions(&catalog, Arc::new(RecordingApproval::new(false)), None);
         assert_eq!(tools.len(), 1);
         assert_eq!(tools[0].name, "github_write");
         let ToolResult::Text(text) = result("github_write", Err("Visible service error".into()))
@@ -177,6 +241,7 @@ mod tests {
         let service = tool.service().clone();
         let sdk = SdkTool {
             tool: Arc::new(tool),
+            tracking: Some((7, events.clone())),
             approval: Arc::new(ChatApproval {
                 decisions: decisions.clone(),
                 chat: 7,

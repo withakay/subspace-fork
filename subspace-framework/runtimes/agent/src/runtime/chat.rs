@@ -317,6 +317,7 @@ impl Chat {
         }
         let failed = value["type"] == "session.error";
         let ended = failed || value["type"] == "session.idle";
+        self.track_tools(env, &value, ended);
         let failure = self.session_failed(env, failed, &value["data"]).await;
         self.busy &= !ended;
         bridge_event(self.id, &value, &mut self.transcript, env.events).await;
@@ -329,7 +330,7 @@ impl Chat {
     }
 
     async fn recover_stream(&mut self, env: &Env<'_>) -> Result<(), String> {
-        self.abort(env).await?;
+        self.abort_for_recovery(env).await?;
         publish_history(&self.session, self.id, env.events).await?;
         self.transcript = Transcript::default();
         self.busy = false;

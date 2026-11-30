@@ -106,13 +106,22 @@ impl Record {
 #[derive(Debug, Clone)]
 pub struct Logger {
     target: Arc<str>,
+    capture_level: Option<Level>,
 }
 
 impl Logger {
     pub fn new(target: impl Into<String>) -> Self {
         Self {
             target: Arc::from(target.into()),
+            capture_level: None,
         }
+    }
+
+    /// Capture this handle's records at `level`, without changing other targets
+    /// or the global Capture setting. Clones keep the override.
+    pub fn with_capture_level(mut self, level: Level) -> Self {
+        self.capture_level = Some(level);
+        self
     }
 
     pub fn target(&self) -> &str {
@@ -142,7 +151,7 @@ impl Logger {
 
     /// A record with named fields. Values are redacted like the message.
     pub fn record(&self, level: Level, message: impl Into<String>, fields: &[(&str, &str)]) {
-        if !level.passes(sink::level()) {
+        if !level.passes(self.capture_level.unwrap_or_else(sink::level)) {
             return;
         }
         let fields = fields
@@ -226,5 +235,27 @@ mod tests {
             .unwrap();
         assert!(!last.message.contains("abc.def.ghi"), "{}", last.message);
         assert!(!last.fields[0].1.contains("eyJ"), "{}", last.fields[0].1);
+    }
+
+    #[test]
+    fn a_capture_override_filters_only_its_own_records() {
+        let debug = Logger::new("capture-override-debug").with_capture_level(Level::Debug);
+        let errors = Logger::new("capture-override-error").with_capture_level(Level::Error);
+        debug.debug("password=test-only-capture-password");
+        errors.warn("filtered warning");
+        errors.error("kept error");
+        let records = super::recent();
+        let captured = records
+            .iter()
+            .find(|record| record.target == debug.target())
+            .unwrap();
+        assert_eq!(captured.level, Level::Debug);
+        assert_eq!(captured.message, "password=***");
+        let errors: Vec<_> = records
+            .iter()
+            .filter(|record| record.target == errors.target())
+            .collect();
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].message, "kept error");
     }
 }

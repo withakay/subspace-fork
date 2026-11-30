@@ -35,6 +35,7 @@ impl SessionSetup {
                 decisions: self.decisions.clone(),
                 chat,
             }),
+            Some((chat, self.decisions.events.clone())),
         )
     }
 }

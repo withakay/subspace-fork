@@ -29,7 +29,7 @@ app imports it as `subspace_framework::dashboard::workspace`.
 
 | Zone | Holds | Never holds | Size |
 | --- | --- | --- | --- |
-| Navigator, the leading dock | The Space's name in its header (unless Settings › Layout hides it), then where you are looking: views, projects, networks, repositories, groups. The signed-in account may sit in its footer. | Filters, actions on the selection, the detail of an item. | `--nav-w` wide; header exactly the strip height; rows `--row-h` high |
+| Navigator, the leading dock | The Space's name in its header (unless Settings › Layout hides it), then where you are looking: views, projects, networks, repositories, groups. The signed-in account may sit in its footer. | Filters, actions on the selection, the detail of an item. | `--nav-w` wide; header exactly the strip height; rows `--row-h` high. At the top (Settings › Layout), one strip exactly the strip height across the panes |
 | Tab strip, the top of the pane | What is open: the list or view on show, and an opened item beside it. | The Space's views; those are navigator rows. | exactly the strip height |
 | Toolbar, under the tab strip | Search and filters on the leading side, actions for what is open on the trailing side. | A Space title, a line of context, selection actions outside the [Decisions exception](#contextual-action-in-decisions), the dock switches. | at least `--toolbar-h` high; exactly the strip height when it heads a pane with no tab strip (`Toolbar::strip`) |
 | Content | The list, the page, the conversation or the graph. | A heading for the Space, its own outer padding. | the rest of the pane |
@@ -92,7 +92,11 @@ controls, including the gap after **Add a Space**.
    menu's button, and the gaps between its items, while it holds anything;
    beyond that the trailing side yields the rest of the line, and a strip
    too narrow for both menu buttons clips the trailing one. A pane tab
-   bar's tabs are exactly the strip's height whatever the bar's size. Two
+   bar's tabs are exactly the strip's height whatever the bar's size. A
+   navigator at the top (Settings › Layout › Navigator position, saved as
+   `layout.navigator-position`) is one such strip across the list and
+   detail panes, with the hairline under it; the panes' strips below it
+   then line up with each other. Two
    horizontal lines within 5 px of each other across neighbouring panels
    are a defect: make them one line.
 4. **One line per edge.** Where two surfaces meet, exactly one of them
@@ -114,7 +118,16 @@ controls, including the gap after **Add a Space**.
    width. Reading content, such as an issue's body or a conversation, is no
    wider than `workspace::READING_WIDTH_PX` (760 px).
 6. **Views live in the navigator.** A Space's views are `NavRow`s. The tab
-   strip is for what is open, never for switching views.
+   strip is for what is open, never for switching views. A person can put
+   the navigator at the top instead of the side (`workspace::navigator_position`;
+   the side by default, for every Space). There, the navigator is flattened
+   into one row in draw order, whatever its shape: each run of rows between
+   section labels is one segmented lozenge group (`lozenge::LozengeGroup`'s
+   look), the section labels show as quiet captions between the groups,
+   indented and parent rows are segments like any other, and header actions
+   and the footer sit at the strip's trailing edge. The title does not show; it names the
+   radio group. A Space builds its navigator the same way for either
+   position and never reads the choice.
 7. **State goes to the status bar.** Account, connection, counts and sync
    time go through `Dashboard::status`. There is no large Space heading and
    no line of context above the content; the Space's name is the
@@ -139,6 +152,55 @@ controls, including the gap after **Add a Space**.
    `Intent::Primary` marks the action that completes a decision, such as Save.
 10. **Shared components and tokens only.** No literal colours or sizes, no
     one-off styled controls. Read sizes from `Tokens::current(cx)`.
+11. **Lists in a detail fold.** Every list in a detail pane or inspector,
+    such as a group's risks or a pull request's checks, is a
+    `detail_list::DetailList`: a disclosure header with the list's title
+    and count, then its rows. More than three items start collapsed to the
+    header (a board's `detail.collapse-after` changes the threshold); a
+    shorter list starts expanded. Fact rows and one-line joins are not
+    lists.
+12. **Refresh quietly.** When a list, a detail panel or an inspector is
+    checked again (a background update, Reload, or a selected item's
+    details read again), what is on show stays on show. Replace it and
+    redraw only when the new answer has loaded and differs: hold loaded
+    content in `refresh::Refreshing<T>`, or put it in place with
+    `refresh::set_if_changed`; `ListState::set_groups` and
+    `ListState::set_status` return whether anything changed, and a board
+    calls `cx.notify()` only then. A refresh never clears the content and
+    never shows a skeleton, a "Loading…" line or a spinner in the content;
+    only the first load does. It keeps the scroll position, the selection,
+    the focus and what is folded or expanded. While any check runs,
+    `Dashboard::busy` is true, so the toolbar's Reload button spins, or
+    the app's toolbar mark moves where the app shows activity there; that
+    is the only sign of a check. A failed refresh keeps the content and
+    says so quietly, in the status bar or a small note, never in its place.
+13. **One detail header.** Every detail panel and every inspector that
+    shows a list's selection uses the shared detail header
+    (`panel::header_strip`, drawn by `panel::frame` and by
+    `Inspector::detail_header`). It reads as the kind's glyph and label,
+    then a quiet subtitle that a person can read, such as "Workflow ·
+    repo" or "rule · file:line", never a bare UUID or other opaque key
+    (`PanelHeader::subtitle` drops one; copy it from the panel's menu or a
+    property). Then, at the trailing edge: previous ↑ and next ↓ through the
+    visible rows, stopping at the ends, Refresh (two arrows that turn while
+    `Dashboard::busy`), Open externally ↗, Add to chat, the Space's extra
+    controls (`PanelActions::button`), and Close ×. In a narrow panel they
+    move into the overflow menu; Close stays. Build the controls with
+    `list::detail_actions`, and say what Refresh reads with
+    `ListDashboard::refresh_detail`. The inspector resizes as the detail
+    panel does: at least 320 px and at most 75 % of the window.
+14. **Accent text stays legible.** Accent text, and a glyph beside text,
+    keeps 4.5:1 against its actual background: the tint over the surface
+    it sits on. A glyph alone, an outline or a focus ring keeps 3:1. A
+    theme's accent can fail this, as a yellow accent does on light
+    surfaces, so the Framework moves a failing accent towards the theme's
+    strong text colour until it passes: dark grey in a light theme, near
+    white in a dark one. The shared components already do this. Draw
+    accent text in `tokens.accent_text()` and an accent outline in
+    `tokens.accent_outline()`, never in `tokens.accent`; for a colour on
+    your own tint, use `tokens.legible(colour, &backgrounds, ratio)` with
+    `tokens.backdrop(&[surface, tint])`. `accent::marks` lists the marks
+    the theme lint measures.
 
 ### Inspector tabs
 
@@ -196,6 +258,14 @@ only on these terms:
   A click chooses a row without taking the keyboard focus, so j and k keep
   driving the list. A row reached from the keyboard shows its focus as an
   accent border on its fill.
+- At the top, navigator rows are radio buttons (`Role::RadioButton`) in a
+  radio group (`Role::RadioGroup`) named after the Space. Tab reaches the
+  chosen one; Left and Right move the focus between them and stop at the
+  ends, and Enter or Space chooses one, so moving past a view does not
+  load it. Other single choices drawn as a segmented lozenge group use
+  `lozenge::LozengeGroup`, where the arrows choose as they move. In either,
+  the outline stays the same for every segment; the chosen one shows by its
+  accent fill and accent label.
 
 ### Contextual action in Decisions
 
@@ -204,6 +274,32 @@ primary action at the trailing end of the list toolbar. If you can create
 decisions, **New decision** takes neutral styling while Accept is present
 and regains primary styling on deselection. **Accept** opens the same confirmation as the decision page.
 An open decision page has its own review controls.
+
+## 3D and other GPU content
+
+A Space may draw its content pane with its own GPU renderer through
+`gpu_view::GpuView` (the facade's `gpu-view` feature), as a 3D map or a
+graph too large for elements. The shell around it does not change: views
+stay navigator rows, the selection's detail stays in the inspector, and
+state stays in the status bar.
+
+- **Only the content.** A `GpuView` fills the content zone, or a part of
+  it. It never draws the navigator, a toolbar or the inspector.
+- **On demand.** Send a new scene when something changes and return
+  `FrameOutcome::Animating` only while something moves. An idle view draws
+  nothing; a hidden one stops by itself.
+- **Theme colours.** Clear to the theme's background and colour with the
+  theme's tones, converted to linear light for the sRGB target.
+- **Text stays text.** Names and captions are GPUI text over the view,
+  placed with the scene's projection, not text drawn on the GPU.
+- **A list beside it.** Everything the view shows is also reachable as a
+  list that the keyboard and a screen reader can use: the Space switches to
+  it with a latched toolbar toggle and shows it on its own when the view
+  reports `GpuStatus::Unavailable`.
+- **Motion.** Transitions are short and end at rest. With reduced motion,
+  cut to the new place instead of flying there.
+- **Keys.** With the view focused, the arrow keys move the selection, Enter
+  opens it and Escape goes back out, the same keys as the list.
 
 ## Context menus
 
@@ -508,9 +604,23 @@ A reviewer ticks:
       tab's line beside a dock's, a toolbar's line over a list's top line,
       or a nested panel's border on its parent's.
 - [ ] Views are in the navigator; the tab strip shows only what is open.
+      At the top, each run of views is one segmented group, rounded only at
+      its two ends.
+- [ ] Every list in a detail pane or inspector is a `DetailList`, collapsed
+      when it has more than three items.
 - [ ] Account, connection, counts and sync time are in the status bar.
 - [ ] There is no large Space heading or line of context.
 - [ ] Only shared components and theme tokens are used.
+- [ ] A refresh with no new data redraws nothing; one with new data swaps
+      it in place, with no blank, skeleton or spinner in the content and no
+      jump in scroll, selection or expanded state. Only the Reload button
+      spins while a check runs, and a failed refresh keeps the content.
+- [ ] A detail panel or inspector uses the shared detail header: kind and
+      a readable subtitle (no bare UUID), previous and next, Refresh, Open
+      ↗ and Close, and it resizes as the other detail views do.
+- [ ] Accent text, the current Space's capsule and every chosen or latched
+      mark read clearly in the light and the dark theme: no accent text on a
+      pale tint of itself.
 - [ ] Selection shows through the row's fill or the tab's surface, with no
       leading bar or accent edge.
 - [ ] The Space's name in the navigator takes the accent, and section

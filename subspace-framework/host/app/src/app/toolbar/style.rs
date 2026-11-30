@@ -1,11 +1,10 @@
 use super::super::cover::cover_while_open;
 use super::super::{SubspaceApp, save_prefs};
-use super::{BUSY_BAR_HEIGHT, BUSY_BAR_OFFSET};
 use crate::toolbar_labels::ToolbarControl;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::{ActiveTheme as _, Icon, Selectable as _, Sizable as _};
-use gpui_kit::{App, Context, Div, IntoElement, SharedString, Styled as _, WeakEntity, div, px};
+use gpui_kit::{App, Context, Div, IntoElement, SharedString, Styled as _, WeakEntity};
 use subspace_dashboard::anchored::AnchoredContextMenuExt as _;
 use subspace_dashboard::icon_button::IconButton;
 use subspace_dashboard::{Tokens, badge};
@@ -85,18 +84,10 @@ pub(in crate::app) fn shell_button(
     with_label_menu(sized_button(button, icon, label, false), control, cx)
 }
 
-pub(super) fn busy_bar(tokens: &Tokens) -> Div {
-    div()
-        .absolute()
-        .left_0()
-        .right_0()
-        .bottom(px(BUSY_BAR_OFFSET))
-        .h(px(BUSY_BAR_HEIGHT))
-        .bg(tokens.accent)
-}
-
 /// A navigation item's count. The glass capsule is neutral, so the badge
-/// keeps one accent treatment whether or not its board is current.
+/// keeps one accent treatment whether or not its board is current. Its
+/// count keeps 4.5:1 on the accent (`glass::count_mark`).
 pub(crate) fn tab_badge(badge: SharedString, tokens: &Tokens, cx: &App) -> Div {
-    badge::badge(badge, tokens.accent, tokens.bg).font_family(cx.theme().font_family.clone())
+    let count = subspace_dashboard::glass::count_mark(tokens).drawn();
+    badge::badge(badge, tokens.accent, count).font_family(cx.theme().font_family.clone())
 }

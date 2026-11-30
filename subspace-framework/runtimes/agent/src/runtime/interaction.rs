@@ -20,6 +20,7 @@ pub(super) struct EventQueue {
     failure: Mutex<Option<String>>,
     secrets: Mutex<Vec<Secret>>,
     streaming_words: Mutex<HashMap<StreamKey, String>>,
+    pub(super) tool_calls: Mutex<HashMap<ChatId, super::tool_logging::ToolCalls>>,
 }
 
 /// The delta of `chat` that `event` would interrupt, if it is a final row.

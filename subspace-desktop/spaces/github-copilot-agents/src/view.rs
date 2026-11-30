@@ -111,6 +111,7 @@ impl Render for CopilotAgents {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tokens = Tokens::current(cx);
         let menu = self.menu_anchors.view();
+        let dialog = self.queue_dialog(cx);
         let pane = self.pane(window, cx);
         let workspace = Workspace::new("github-copilot-agents-shell").pane(pane);
         let workspace = match self.navigator_open {
@@ -126,6 +127,7 @@ impl Render for CopilotAgents {
             .text_color(tokens.fg)
             .child(div().flex_1().min_h_0().child(workspace))
             .children(menu)
+            .children(dialog)
     }
 }
 
@@ -165,5 +167,12 @@ fn with_actions(root: Div, cx: &mut Context<CopilotAgents>) -> Div {
             this.open_filter_menu(Picking::Repo, window, cx);
         }))
         .on_action(cx.listener(|this, _: &ClearFilters, _, cx| this.clear_filters(cx)))
-        .on_action(cx.listener(|this, _: &CloseDetail, _, cx| this.show_list(cx)))
+        .on_action(cx.listener(|this, _: &CloseDetail, _, cx| {
+            // Esc closes the confirmation first, unless a send is pending.
+            if this.queue.confirm.is_none() {
+                this.show_list(cx);
+            } else {
+                this.cancel_send(cx);
+            }
+        }))
 }

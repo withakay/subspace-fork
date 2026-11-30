@@ -1,5 +1,5 @@
-//! Lists and tables: the shared list and its captions, the native grid and
-//! charts.
+//! Lists and tables: the shared list and its captions, collapsible detail
+//! lists, the native grid and charts.
 //!
 //! `panel::frame` is not here: its resize handle saves the app-wide panel
 //! width, and the gallery must not write preferences.
@@ -10,6 +10,7 @@ use gpui_kit::component::v_flex;
 use gpui_kit::{Context, ParentElement as _, Styled as _, Window, div, px};
 use subspace_charts::{ChartKind, ChartModel, Series};
 use subspace_dashboard::chart::Chart;
+use subspace_dashboard::detail_list::DetailList;
 use subspace_dashboard::{Tokens, list};
 
 use super::{Sample, bounded, sample};
@@ -40,6 +41,13 @@ pub(crate) const ITEMS: &[Item] = &[
         kit: None,
     },
     Item {
+        name: "detail_list::DetailList",
+        source: "board-kit/dashboard/src/detail_list.rs",
+        used_in: "Every list in a detail pane or inspector: PRs reviewers, checks and activity, Copilot Agents sessions and Actions jobs. More than three items start collapsed; a board's `detail.collapse-after` changes the threshold.",
+        samples: detail_lists,
+        kit: None,
+    },
+    Item {
         name: "native_grid::NativeGrid",
         source: "board-kit/dashboard/src/native_grid.rs",
         used_in: "Tabular results in the Space Lab project view.",
@@ -54,6 +62,42 @@ pub(crate) const ITEMS: &[Item] = &[
         kit: None,
     },
 ];
+
+/// A short list, expanded, and a long one, collapsed to its header. A
+/// click, Enter or Space on a header folds or unfolds it.
+pub(super) fn detail_lists(
+    _: &ComponentGallery,
+    tokens: &Tokens,
+    _: &mut Window,
+    _: &mut Context<ComponentGallery>,
+) -> Vec<Sample> {
+    let rows = |count: usize| {
+        (1..=count).map(|number| {
+            div()
+                .text_size(tokens.row_font)
+                .child(format!("tools/example-{number}/Cargo.toml"))
+        })
+    };
+    let list = |id: &'static str, count: usize| {
+        DetailList::new(id, "Risks", "component-gallery")
+            .subject("gallery")
+            .children(rows(count))
+    };
+    vec![
+        sample(
+            "Three items: expanded",
+            div()
+                .w(px(LIST_BOX.0))
+                .child(list("gallery-sample:detail-list-short", 3)),
+        ),
+        sample(
+            "Twelve items: collapsed",
+            div()
+                .w(px(LIST_BOX.0))
+                .child(list("gallery-sample:detail-list-long", 12)),
+        ),
+    ]
+}
 
 pub(super) fn group_captions(
     gallery: &ComponentGallery,
