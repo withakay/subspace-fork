@@ -6,7 +6,7 @@
 //! `wait:<ms>`, `sleep:<ms>`, `action:<name>`, `link:<space-id>,<url>`, `click:<x>,<y>`, `right-click:<x>,<y>`,
 //! `move:<x>,<y>`, `drag:<x1>,<y1>,<x2>,<y2>`, `scroll:<x>,<y>,<dy>`,
 //! `type:<text>`, `key:<keystrokes>`, `drop:<x>,<y>,<fixture-path>`, `installed:<version>`,
-//! `resize:<width>,<height>` and `shot:<name>` steps, run in order
+//! `resize:<width>,<height>`, `frames:<name>` and `shot:<name>` steps, run in order
 //! before the app quits. Points are window pixels; `move` puts the pointer
 //! there without a click, for hover states; `drag` presses the left button
 //! at the first point, moves to the second in steps and releases it there,
@@ -14,7 +14,12 @@
 //! space-separated keystrokes such as `down tab`; `installed` puts the updater
 //! in the state after an update to `<version>` installed, without installing
 //! anything; `resize` sets the window's content size, for a start with no
-//! saved window bounds. `wait` draws every window each 100 ms; `sleep` waits
+//! saved window bounds. `frames` writes `<name>.frames`: one tab-separated
+//! line per capture-driven draw pass since the last mark or capture start,
+//! with its Unix start time and elapsed time in milliseconds. A pass draws
+//! all windows, including layout, paint and scene submission, not GPU completion.
+//! Automatic redraws and action/key preparation draws are not measured.
+//! `wait` draws every window each 100 ms; `sleep` waits
 //! without drawing, so the app's own frames are all that run, as when
 //! measuring idle CPU. Actions dispatch at the app root independently of focus.
 //! A link opens its target Space only if that Space accepts the route. Commas
@@ -26,6 +31,7 @@
 //! seconds and takes one `main` shot.
 #![cfg_attr(not(feature = "capture"), allow(dead_code))]
 
+mod frames;
 #[cfg(test)]
 mod interaction_tests;
 pub(crate) mod issues;
@@ -103,6 +109,7 @@ enum Step {
     Installed(String),
     Account(String),
     Resize(f32, f32),
+    Frames(String),
     Shot(String),
 }
 
@@ -132,6 +139,7 @@ fn parse_step(step: &str) -> Option<Step> {
                 .then(|| Step::Link(space.to_owned(), url.to_owned()))
         }
         ("shot", _) => Some(Step::Shot(value.to_owned())),
+        ("frames", _) => Some(Step::Frames(value.to_owned())),
         ("type", _) => Some(Step::Type(value.to_owned())),
         ("key", _) => Some(Step::Key(value.to_owned())),
         ("installed", _) => Some(Step::Installed(value.to_owned())),
@@ -174,6 +182,7 @@ pub(crate) fn start(cx: &mut App) {
         return;
     };
     issues::start(cx);
+    cx.set_global(frames::Frames::default());
     let text = std::env::var(STEPS_ENV).unwrap_or_else(|_| DEFAULT_STEPS.to_owned());
     let steps = match parse_steps(&text) {
         Ok(steps) => steps,
@@ -227,6 +236,7 @@ async fn run_step(step: &Step, dir: &Path, cx: &mut AsyncApp) -> Result<(), Stri
         Step::Installed(version) => cx.update(|cx| installed(version, cx)),
         Step::Account(state) => cx.update(|cx| crate::account::fixture(state, cx)),
         Step::Resize(width, height) => cx.update(|cx| resize(size(px(*width), px(*height)), cx)),
+        Step::Frames(name) => cx.update(|cx| frames::write(name, dir, cx)),
         Step::Shot(name) => capture_shot(name, dir, cx).await,
     }
 }
@@ -263,11 +273,13 @@ fn installed(_: &str, _: &mut App) -> Result<(), String> {
 }
 
 fn draw(cx: &mut App) -> Result<(), String> {
+    let timing = frames::Timing::start();
     for window in cx.windows() {
         window
             .update(cx, |_, window, cx| window.draw(cx).clear(cx))
             .map_err(|e| e.to_string())?;
     }
+    timing.finish(cx);
     Ok(())
 }
 
