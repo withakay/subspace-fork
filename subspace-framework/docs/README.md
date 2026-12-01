@@ -81,6 +81,8 @@ If you want to build a Space or know what the Framework offers one, read
 
 ## Change records
 
+- [About release links](changes/about-release-links/README.md): open the
+  product's repository and all published releases from About.
 - [Linked screenshots and wider docks](changes/linked-screenshots-and-docks/README.md)
   covers service-rendered screenshot links and the workspace dock width limits.
 - [Reveal focused controls](changes/reveal-focus/README.md): shared keyboard

@@ -76,6 +76,7 @@ pub(super) fn build_channel(kind: &str, channel: Channel) -> &'static str {
 pub(super) fn details(context: &ProductContext, text: &str, cx: &App) -> AnyElement {
     let tokens = Tokens::current(cx);
     let repository = format!("https://github.com/{}", context.product.release_repository);
+    let releases = format!("{repository}/releases");
     v_flex()
         .gap_2()
         .pt_2()
@@ -86,6 +87,12 @@ pub(super) fn details(context: &ProductContext, text: &str, cx: &App) -> AnyElem
             "about-repository",
             "Repository on GitHub",
             repository,
+            &tokens,
+        ))
+        .child(links::external(
+            "about-releases",
+            "All releases on GitHub",
+            releases,
             &tokens,
         ))
         .into_any_element()

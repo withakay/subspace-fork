@@ -1,4 +1,4 @@
-//! About consumes product attribution without applying Markdown or copy edits.
+//! About preserves product attribution and opens the product's external links.
 
 use super::presentation::{build_channel, credits, version_line};
 use gpui_kit::TestAppContext;
@@ -58,6 +58,72 @@ fn the_version_line_drops_the_product_name_shown_above_it() {
     );
     assert_eq!(version_line("v1.2.3", "Subspace"), "v1.2.3");
     assert_eq!(version_line("", "Subspace"), "");
+}
+
+struct AboutLinksFixture(subspace_product::ProductContext);
+
+impl gpui_kit::Render for AboutLinksFixture {
+    fn render(
+        &mut self,
+        _: &mut gpui_kit::Window,
+        cx: &mut gpui_kit::Context<Self>,
+    ) -> impl gpui_kit::IntoElement {
+        use gpui_kit::{InteractiveElement as _, ParentElement as _, TestSupportExt as _};
+        gpui_kit::div()
+            .id("about-details-host")
+            .test_support()
+            .child(super::presentation::details(
+                &self.0,
+                "Git commit: test",
+                cx,
+            ))
+    }
+}
+
+#[gpui_kit::test]
+fn about_links_open_the_repository_and_all_releases(cx: &mut TestAppContext) {
+    use gpui_kit::test::TestWindowExt as _;
+    use subspace_product::{OsKind, PlatformEnv, ProductContext};
+
+    let root = tempfile::tempdir().unwrap();
+    let mut descriptor = fixture::descriptor();
+    descriptor.release_repository = "example/about-links".into();
+    descriptor.update = None;
+    let context = ProductContext::new(
+        validate_product(&descriptor).unwrap(),
+        PlatformEnv {
+            os: OsKind::Macos,
+            home: root.path().into(),
+            xdg_config_home: Some(root.path().join("config")),
+            xdg_state_home: Some(root.path().join("state")),
+            app_data: None,
+            local_app_data: None,
+        },
+    );
+    cx.update(gpui_kit::init);
+    let (_, cx) = cx.add_window_view(|_, _| AboutLinksFixture(context));
+    cx.run_until_parked();
+    for (label, url) in [
+        (
+            "Repository on GitHub",
+            "https://github.com/example/about-links",
+        ),
+        (
+            "All releases on GitHub",
+            "https://github.com/example/about-links/releases",
+        ),
+    ] {
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            let origin = window.find("about-details-host").bounds().origin;
+            let link = gpui_kit::base::test_support::texts(window)
+                .into_iter()
+                .find(|text| text.text() == label)
+                .unwrap_or_else(|| panic!("About has no {label} link"));
+            window.click_at("about-details-host", link.bounds().center() - origin, cx);
+        });
+        assert_eq!(cx.opened_url().as_deref(), Some(url));
+    }
 }
 
 #[gpui_kit::test]

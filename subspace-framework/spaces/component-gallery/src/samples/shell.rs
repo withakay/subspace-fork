@@ -73,7 +73,7 @@ pub(crate) const ITEMS: &[Item] = &[
     Item {
         name: "shell::about_dialog",
         source: "host/app/src/app/about_dialog.rs",
-        used_in: "Theme-aware product logo, name, version and channel; updates, repository, diagnostics and verbatim product credits. Open the real dialog to inspect every state.",
+        used_in: "Theme-aware product logo, name, version and channel; updates, repository and all releases links, diagnostics and verbatim product credits. Open the real dialog to try both external links.",
         samples: about_dialog,
         kit: None,
     },
