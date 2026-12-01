@@ -25,3 +25,17 @@ The Component gallery opens the real About dialog.
 - [x] Add the release link using product metadata.
 - [x] Cover both destinations with a headless GPUI click test, with updates off.
 - [x] Update in-app help and the component catalogue and gallery description.
+
+## Evidence
+
+Isolated Subspace capture builds with fixture data in Twilight Two.
+
+Before, at `f2e65e91538c9f6de582833a28ef936cf4a43f24`, About has only the
+repository link.
+
+![About before the release link](evidence/about-before.png)
+
+After, at `8cf4f45a10da6c2ae7f3fa2d03eb33e7b1f7c7c2`, About also links to
+all releases below the repository.
+
+![About with both external links](evidence/about-after.png)
