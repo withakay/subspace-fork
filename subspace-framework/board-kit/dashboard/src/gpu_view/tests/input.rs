@@ -38,11 +38,14 @@ fn pointer_input_becomes_clicks_drags_and_hover(cx: &mut TestAppContext) {
     settle(cx);
     let heard = fixture.heard.borrow();
     assert!(heard.contains(&GpuViewEvent::Hover(Some(42))));
-    assert!(
-        heard
-            .iter()
-            .any(|event| matches!(event, GpuViewEvent::Click { hit: Some(42), .. }))
-    );
+    assert!(heard.iter().any(|event| matches!(
+        event,
+        GpuViewEvent::Click {
+            hit: Some(42),
+            button: MouseButton::Left,
+            ..
+        }
+    )));
     assert!(heard.contains(&GpuViewEvent::Drag {
         delta: point(px(40.), px(5.))
     }));
@@ -51,6 +54,70 @@ fn pointer_input_becomes_clicks_drags_and_hover(cx: &mut TestAppContext) {
         .filter(|event| matches!(event, GpuViewEvent::Click { .. }))
         .count();
     assert_eq!(clicks, 1, "a drag is not a click");
+}
+
+#[gpui_kit::test]
+fn a_right_click_never_becomes_a_drag(cx: &mut TestAppContext) {
+    let (fixture, cx) = mount(cx);
+    fixture.view.update(cx, |view, _| {
+        view.set_hit_test(|_, _, _| Some(7));
+    });
+    let inside = point(px(20.), px(20.));
+    let released = point(px(60.), px(25.));
+    cx.simulate_mouse_down(inside, MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_move(released, MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_up(released, MouseButton::Right, Modifiers::none());
+    settle(cx);
+    let heard = fixture.heard.borrow();
+    let clicks: Vec<_> = heard
+        .iter()
+        .filter(|event| matches!(event, GpuViewEvent::Click { .. }))
+        .collect();
+    assert_eq!(clicks.len(), 1, "the right button clicks after moving");
+    assert_eq!(
+        *clicks[0],
+        GpuViewEvent::Click {
+            hit: Some(7),
+            position: released,
+            click_count: 1,
+            button: MouseButton::Right,
+        }
+    );
+    assert!(
+        !heard
+            .iter()
+            .any(|event| matches!(event, GpuViewEvent::Drag { .. })),
+        "the right button does not drag"
+    );
+}
+
+#[gpui_kit::test]
+fn only_the_pressed_button_can_complete_a_click(cx: &mut TestAppContext) {
+    let (fixture, cx) = mount(cx);
+    let inside = point(px(20.), px(20.));
+    cx.simulate_mouse_down(inside, MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_up(inside, MouseButton::Left, Modifiers::none());
+    settle(cx);
+    assert!(
+        !fixture
+            .heard
+            .borrow()
+            .iter()
+            .any(|event| matches!(event, GpuViewEvent::Click { .. })),
+        "a different button's release must not complete the press"
+    );
+    cx.simulate_mouse_up(inside, MouseButton::Right, Modifiers::none());
+    settle(cx);
+    assert_eq!(
+        fixture
+            .heard
+            .borrow()
+            .iter()
+            .filter(|event| matches!(event, GpuViewEvent::Click { .. }))
+            .count(),
+        1,
+        "the matching release completes the pending press"
+    );
 }
 
 #[gpui_kit::test]

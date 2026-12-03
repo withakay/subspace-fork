@@ -7,8 +7,8 @@ use std::time::Instant;
 
 use gpui_kit::component::v_flex;
 use gpui_kit::{
-    AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
-    Styled as _, Subscription, Window, div,
+    AppContext as _, Context, Entity, IntoElement, MouseButton, ParentElement as _, Render,
+    SharedString, Styled as _, Subscription, Window, div,
 };
 use subspace_dashboard::Tokens;
 use subspace_dashboard::gpu_view::glam::Quat;
@@ -48,6 +48,7 @@ pub(crate) struct GpuCube {
     spin: f32,
     last: Instant,
     dragged_at: Instant,
+    clicked: Option<MouseButton>,
     _events: Subscription,
 }
 
@@ -69,6 +70,7 @@ impl GpuCube {
             spin: STILL,
             last: Instant::now(),
             dragged_at: Instant::now(),
+            clicked: None,
             _events: events,
         };
         cube.send(cx);
@@ -96,6 +98,10 @@ impl GpuCube {
                 self.send(cx);
             }
             GpuViewEvent::Status(_) => cx.notify(),
+            GpuViewEvent::Click { button, .. } => {
+                self.clicked = Some(*button);
+                cx.notify();
+            }
             _ => {}
         }
     }
@@ -136,8 +142,13 @@ impl GpuCube {
             }
             GpuStatus::Unavailable(reason) => format!("unavailable: {reason}"),
         };
+        let click = match self.clicked {
+            Some(MouseButton::Left) => " · left click",
+            Some(MouseButton::Right) => " · right click",
+            _ => "",
+        };
         format!(
-            "{path} · {} frames · last {:.1} ms",
+            "{path} · {} frames · last {:.1} ms{click}",
             stats.rendered,
             stats.last_frame.as_secs_f64() * 1000.
         )
@@ -175,7 +186,7 @@ pub(crate) fn samples(
     _: &mut Context<ComponentGallery>,
 ) -> Vec<Sample> {
     vec![sample(
-        "Drag to orbit; it coasts to rest, then draws nothing",
+        "Left-drag to orbit; left or right click to show the button in the caption",
         bounded(BOX, tokens, gallery.retained.gpu_cube.clone()),
     )]
 }

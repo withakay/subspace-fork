@@ -19,9 +19,16 @@ on macOS.
 - Scroll reaches the owner only when it opts in, so the parent still
   scrolls by default. The view is a tab stop, and releasing it takes its
   images out of GPUI's atlas.
+- Left and right clicks report their `MouseButton` in `GpuViewEvent::Click`.
+  Only left presses become drags. A right press still clicks after moving,
+  at the release position, and only a matching button release completes it.
+  Other mouse buttons do not start a press.
+- Adding `button` to `GpuViewEvent::Click` changes the public API.
+  Consumers that destructure every field must add `button` or `..`.
+  Release Please owns the next version.
 - The Component gallery shows a lit cube. The gallery enables the feature,
   so only a build with the gallery links wgpu; release builds without it do
-  not.
+  not. Its caption identifies the last left or right click.
 - The design guide gains a section on GPU content.
 
 ## Delivery

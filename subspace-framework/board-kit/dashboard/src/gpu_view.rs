@@ -25,9 +25,10 @@
 //! the last, which leaves GPUI's atlas.
 //!
 //! Input goes to the owner as [`GpuViewEvent`]s: pointer drags, scrolls
-//! when the owner opts in, clicks and hover changes, the last two with the
-//! hit that the owner's [`GpuView::set_hit_test`] hook finds under the
-//! pointer, and keys while the view has the focus. The view itself is one
+//! when the owner opts in, left and right clicks and hover changes. Clicks
+//! and hover changes carry the hit that the owner's [`GpuView::set_hit_test`]
+//! hook finds under the pointer. Keys reach the owner while the view has
+//! the focus. The view itself is one
 //! focusable element, in the tab order, with an accessible name; a Space
 //! that shows a 3D view also offers its content as a list that the keyboard
 //! and a screen reader reach.
@@ -57,8 +58,9 @@ use futures::channel::mpsc::UnboundedReceiver;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, Context, ElementId, EventEmitter, FocusHandle, Focusable, InteractiveElement as _,
-    IntoElement, KeyDownEvent, Keystroke, ParentElement as _, Pixels, Point, Render, SharedString,
-    Size, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div,
+    IntoElement, KeyDownEvent, Keystroke, MouseButton, ParentElement as _, Pixels, Point, Render,
+    SharedString, Size, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window,
+    div,
 };
 
 use crate::Tokens;
@@ -205,11 +207,13 @@ pub enum GpuViewEvent {
     Status(GpuStatus),
     /// The hit under the pointer changed.
     Hover(Option<u64>),
-    /// A press and release without a drag.
+    /// A left or right press and release. Only the left button can become
+    /// a drag; the right button clicks even after moving.
     Click {
         hit: Option<u64>,
         position: Point<Pixels>,
         click_count: usize,
+        button: MouseButton,
     },
     /// The pointer moved by `delta` with the primary button down.
     Drag {
@@ -227,12 +231,25 @@ pub enum GpuViewEvent {
 pub type HitTest = dyn Fn(Point<Pixels>, Size<Pixels>, &App) -> Option<u64>;
 
 /// The pointer's state between events.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Pointer {
     pressed_at: Option<Point<Pixels>>,
+    button: MouseButton,
     last: Point<Pixels>,
     dragging: bool,
     hover: Option<u64>,
+}
+
+impl Default for Pointer {
+    fn default() -> Self {
+        Self {
+            pressed_at: None,
+            button: MouseButton::Left,
+            last: Point::default(),
+            dragging: false,
+            hover: None,
+        }
+    }
 }
 
 /// A pointer must move this far before a press becomes a drag.
@@ -469,11 +486,23 @@ impl GpuView {
         self.link.send(Command::Painted(slot));
     }
 
-    fn pointer_down(&mut self, position: Point<Pixels>, window: &mut Window, cx: &mut App) {
+    fn pointer_down(
+        &mut self,
+        position: Point<Pixels>,
+        button: MouseButton,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         window.focus(&self.focus, cx);
         self.pointer.pressed_at = Some(position);
+        self.pointer.button = button;
         self.pointer.last = position;
         self.pointer.dragging = false;
+    }
+
+    /// The button of the press in progress, if any.
+    fn pressed_button(&self) -> Option<MouseButton> {
+        self.pointer.pressed_at.map(|_| self.pointer.button)
     }
 
     fn pointer_moved(
@@ -485,6 +514,9 @@ impl GpuView {
         let delta = position - self.pointer.last;
         self.pointer.last = position;
         if let Some(pressed_at) = self.pointer.pressed_at {
+            if self.pointer.button != MouseButton::Left {
+                return;
+            }
             let moved = position - pressed_at;
             let far = f32::from(moved.x).hypot(f32::from(moved.y)) >= DRAG_THRESHOLD_PX;
             if self.pointer.dragging || far {
@@ -513,6 +545,7 @@ impl GpuView {
                 hit,
                 position,
                 click_count,
+                button: self.pointer.button,
             });
         }
     }

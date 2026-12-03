@@ -150,9 +150,10 @@ fn listen(view: &Entity<GpuView>, bounds: Bounds<Pixels>, hitbox: &Hitbox, windo
     window.on_mouse_event({
         let (view, hitbox) = (view.clone(), hitbox.clone());
         move |event: &MouseDownEvent, phase, window, cx| {
-            if phase.bubble() && event.button == MouseButton::Left && hitbox.is_hovered(window) {
+            let clicks = matches!(event.button, MouseButton::Left | MouseButton::Right);
+            if phase.bubble() && clicks && hitbox.is_hovered(window) {
                 view.update(cx, |view, cx| {
-                    view.pointer_down(event.position - origin, window, cx);
+                    view.pointer_down(event.position - origin, event.button, window, cx);
                 });
                 cx.stop_propagation();
             }
@@ -176,7 +177,7 @@ fn listen(view: &Entity<GpuView>, bounds: Bounds<Pixels>, hitbox: &Hitbox, windo
     window.on_mouse_event({
         let view = view.clone();
         move |event: &MouseUpEvent, phase, _, cx| {
-            if phase.bubble() && event.button == MouseButton::Left {
+            if phase.bubble() && view.read(cx).pressed_button() == Some(event.button) {
                 let position = event.position - origin;
                 view.update(cx, |view, cx| {
                     view.pointer_up(position, size, event.click_count, cx);
