@@ -24,6 +24,11 @@ pub struct UpdateSource {
     /// Plain archive prefix, such as `subspace` in
     /// `subspace-1.2.0-x86_64-unknown-linux-gnu.tar.gz`.
     pub archive_prefix: String,
+    /// Release executable basename, without `.exe`, when it differs from the
+    /// product's binary name. `None` preserves the product binary name.
+    /// Apps select the value for the current target; macOS bundles must keep
+    /// their inner executable name.
+    pub executable_name: Option<String>,
     /// macOS app archive stem, such as `Subspace` in
     /// `Subspace_1.2.0_darwin_arm64.zip` or `Subspace-Nightly` for a nightly.
     /// It has no spaces; the bundle directory inside is `<display name>.app`.
@@ -43,6 +48,11 @@ pub struct UpdateSource {
 /// Returns the source unchanged when every field is safe to put in a URL,
 /// file name or environment lookup.
 pub fn validate_update_source(source: &UpdateSource) -> Result<UpdateSource, ProductError> {
+    if let Some(name) = &source.executable_name
+        && !name_is_safe(name)
+    {
+        return Err(ProductError::UnsafeUpdateSource { name: name.clone() });
+    }
     let checks = [
         (&source.repository, repository_is_safe(&source.repository)),
         (&source.tag_prefix, tag_prefix_is_safe(&source.tag_prefix)),
@@ -122,6 +132,7 @@ mod tests {
             repository: "example-org/example-app".into(),
             tag_prefix: "subspace-desktop-v".into(),
             archive_prefix: "subspace".into(),
+            executable_name: None,
             app_bundle: "Subspace".into(),
             token_variable: "SUBSPACE_GITHUB_TOKEN".into(),
             channel: crate::Channel::Stable,
@@ -132,6 +143,30 @@ mod tests {
     #[test]
     fn a_complete_source_is_accepted_unchanged() {
         assert_eq!(validate_update_source(&source()).unwrap(), source());
+    }
+
+    #[test]
+    fn an_explicit_release_executable_is_validated() {
+        for name in ["ExampleApp", "example-app", "exampleapp"] {
+            let mut candidate = source();
+            candidate.executable_name = Some(name.into());
+            assert_eq!(validate_update_source(&candidate).unwrap(), candidate);
+        }
+        for name in [
+            "",
+            "../other",
+            "/other",
+            "nested/app",
+            "app\\other",
+            "app name",
+        ] {
+            let mut candidate = source();
+            candidate.executable_name = Some(name.into());
+            assert_eq!(
+                validate_update_source(&candidate),
+                Err(ProductError::UnsafeUpdateSource { name: name.into() })
+            );
+        }
     }
 
     #[test]

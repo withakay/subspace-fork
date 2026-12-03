@@ -8,6 +8,61 @@ use super::{
 };
 
 #[test]
+fn a_release_executable_override_installs_successive_versions_under_the_same_name() {
+    for name in ["ExampleApp", "exampleapp"] {
+        let directory = tempfile::tempdir().unwrap();
+        let executable = directory
+            .path()
+            .join(crate::archive::binary_entry_name(name, cfg!(windows)));
+        std::fs::write(&executable, b"old binary").unwrap();
+        let mut product = crate::tests::known_product();
+        product.update.as_mut().unwrap().executable_name = Some(name.into());
+        for version in ["9.0.0", "10.0.0"] {
+            let (listener, base) = local_api();
+            let target =
+                crate::archive::rust_target(std::env::consts::OS, std::env::consts::ARCH).unwrap();
+            let asset = plain_asset_name(BINARY, version, target, cfg!(windows));
+            let body = crate::test_archive::archive_named(cfg!(windows), version, name);
+            let metadata = serde_json::json!({
+                "tag_name": format!("{TAG_PREFIX}{version}"),
+                "assets": [
+                    {"name": asset, "url": asset_url(&base, 1)},
+                    {"name": format!("{asset}.sha256"), "url": asset_url(&base, 2)},
+                ],
+            });
+            let server = serve(
+                listener,
+                vec![
+                    Route::new(
+                        &format!("/releases/tags/{TAG_PREFIX}{version} "),
+                        metadata.to_string(),
+                    ),
+                    Route::new("GET /assets/1 ", body.clone()),
+                    Route::new("GET /assets/2 ", checksum_line(&asset, &body)),
+                ],
+                3,
+            );
+            let updater = crate::Updater::for_product(&product, RUNNING)
+                .unwrap()
+                .against(&base, super::TOKEN);
+            let release = Release {
+                tag: format!("{TAG_PREFIX}{version}"),
+                version: version.into(),
+                ..release_with_assets(&base, &asset)
+            };
+            let installed = updater.install_at(&release, &executable).unwrap();
+            assert_eq!(installed.version, version);
+            assert_eq!(installed.path, executable);
+            assert_eq!(
+                std::fs::read(&executable).unwrap(),
+                format!("new {BINARY}").as_bytes()
+            );
+            server.join().unwrap();
+        }
+    }
+}
+
+#[test]
 fn a_local_api_serves_check_and_a_verified_plain_archive_install() {
     let (listener, base) = local_api();
     let (asset, zip) = plain_asset();
@@ -51,19 +106,24 @@ fn a_local_api_serves_check_and_a_verified_plain_archive_install() {
 }
 
 #[test]
-fn a_windows_release_zip_installs_its_exe_entry_on_every_host() {
+fn a_windows_release_zip_installs_an_overridden_exe_entry_on_every_host() {
     let (listener, base) = local_api();
     let asset = plain_asset_name(BINARY, NEWEST, "x86_64-pc-windows-msvc", true);
-    let body = archive(true, NEWEST);
+    let body = crate::test_archive::archive_named(true, NEWEST, "ExampleApp");
     let routes = vec![
         Route::new("GET /assets/1 ", body.clone()),
         Route::new("GET /assets/2 ", checksum_line(&asset, &body)),
     ];
     let server = serve(listener, routes, 2);
-    let updater = updater_against(&base);
+    let mut product = crate::tests::known_product();
+    product.update.as_mut().unwrap().executable_name = Some("ExampleApp".into());
+    let updater = crate::Updater::for_product(&product, RUNNING)
+        .unwrap()
+        .against(&base, super::TOKEN);
     let release = release_with_assets(&base, &asset);
     let directory = tempfile::tempdir().expect("a temporary installation folder");
-    let executable = installed_executable(directory.path(), true);
+    let executable = directory.path().join("ExampleApp.exe");
+    std::fs::write(&executable, b"old binary").unwrap();
     let installed = Job {
         app: &updater.app,
         client: updater.client().expect("the fixed-token fixture client"),

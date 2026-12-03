@@ -368,6 +368,7 @@ mod tests {
             repository: "fixture/upstream".into(),
             tag_prefix: "tools/x/v".into(),
             archive_prefix: "x".into(),
+            executable_name: None,
             app_bundle: "X".into(),
             token_variable: "SUBSPACE_GITHUB_TOKEN".into(),
             channel: crate::Channel::Stable,

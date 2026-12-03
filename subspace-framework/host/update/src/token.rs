@@ -146,6 +146,7 @@ mod tests {
             repository: "owner/name".into(),
             tag_prefix: "tools/app/v".into(),
             archive_prefix: "app".into(),
+            executable_name: None,
             app_bundle: "App".into(),
             token_variable: "APP_GITHUB_TOKEN".into(),
             channel: subspace_product::Channel::Stable,

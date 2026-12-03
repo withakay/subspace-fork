@@ -117,6 +117,12 @@ Keep the bundle id (`com.aiconsultancy.subspace` and its channel variants):
 it decides where the app keeps its settings, state and keychain entries, and
 changing it strands existing installs.
 
+If a release executable needs a different filename, set
+`UpdateSource::executable_name` in the product descriptor instead of changing
+the product's `binary_name`. The default is `None`. See the Framework's
+[release executable naming and migration](../../subspace-framework/docs/changes/release-executable-name/README.md)
+for archive requirements and limits.
+
 To show your own site in a web Space signed in with the app's account on
 macOS, so people sign in once, compose it in your product crate with
 `subspace_web_board::create_with_session` and a native adapter for your

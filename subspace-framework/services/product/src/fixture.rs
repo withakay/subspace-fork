@@ -86,6 +86,7 @@ pub fn descriptor_for(channel: Channel) -> ProductDescriptor {
             repository: RELEASE_REPOSITORY.into(),
             tag_prefix: "subspace-desktop-v".into(),
             archive_prefix: ID.into(),
+            executable_name: None,
             app_bundle: asset_stem(&channel.display_name("Subspace")),
             token_variable: "SUBSPACE_GITHUB_TOKEN".into(),
             channel,

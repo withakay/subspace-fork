@@ -132,11 +132,16 @@ impl Updater {
         if subspace_product::is_integration_version(current_version) {
             return None;
         }
+        let source = product.update.as_ref()?;
         Some(Self {
-            source: product.update.clone()?,
+            source: source.clone(),
             app: App {
                 id: product.id.as_str().to_owned(),
-                binary_name: product.binary_name.as_str().to_owned(),
+                binary_name: source
+                    .executable_name
+                    .as_deref()
+                    .unwrap_or(product.binary_name.as_str())
+                    .to_owned(),
                 display_name: product.display_name.clone(),
                 bundle_id: product.bundle_id.clone(),
                 version: current_version.to_owned(),
@@ -539,5 +544,33 @@ mod tests {
             error.to_string().contains("not on the GitHub API"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn an_override_preserves_identity_and_refuses_other_executable_names() {
+        let mut product = known_product();
+        let default = Updater::for_product(&product, "1.0.0").unwrap();
+        assert_eq!(default.app.binary_name, product.binary_name.as_str());
+        product.update.as_mut().unwrap().executable_name = Some("ExampleApp".into());
+        let updater = Updater::for_product(&product, "1.0.0")
+            .unwrap()
+            .against("http://127.0.0.1:1/unused", "fixture-token");
+        assert_eq!(updater.app.binary_name, "ExampleApp");
+        assert_eq!(updater.app.id, default.app.id);
+        assert_eq!(updater.app.bundle_id, default.app.bundle_id);
+        assert_eq!(updater.app.display_name, default.app.display_name);
+        assert_eq!(updater.source.archive_prefix, default.source.archive_prefix);
+        let release = Release {
+            tag: "subspace-desktop-v1.2.0".into(),
+            version: "1.2.0".into(),
+            html_url: String::new(),
+            assets: BTreeMap::new(),
+        };
+        for name in ["subspace", "example-packaged", "exampleapp", "arbitrary"] {
+            let error = updater
+                .install_at(&release, std::path::Path::new(name))
+                .unwrap_err();
+            assert!(error.to_string().contains("package manager"), "{error}");
+        }
     }
 }

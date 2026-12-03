@@ -18,12 +18,16 @@ pub(crate) fn product_json(version: &str) -> Vec<u8> {
 
 /// A well-formed plain release archive for the standalone product.
 pub(crate) fn archive(zip: bool, version: &str) -> Vec<u8> {
+    archive_named(zip, version, BINARY)
+}
+
+pub(crate) fn archive_named(zip: bool, version: &str, binary_name: &str) -> Vec<u8> {
     let binary = format!("new {BINARY}").into_bytes();
     let product = product_json(version);
     let name = if zip {
-        format!("{BINARY}.exe")
+        format!("{binary_name}.exe")
     } else {
-        BINARY.to_owned()
+        binary_name.to_owned()
     };
     let entries: [(&str, &[u8]); 2] = [(&name, &binary), ("product.json", &product)];
     if zip {

@@ -57,6 +57,11 @@ tells the shell which build it is.
 `product` (the GPUI-free product descriptor types) is always present, so
 `default-features = false` gives a fast build for packaging helpers.
 
+An app's `product::UpdateSource` can set `executable_name` when its release
+executable differs from its product binary name. Existing struct literals
+must add `executable_name: None` to keep the previous behaviour. See
+[release executable naming and migration](docs/changes/release-executable-name/README.md).
+
 ## A minimal Space
 
 A Space is a GPUI view that implements `Dashboard`:

@@ -159,6 +159,7 @@ fn release_source(
         repository: RELEASE_REPOSITORY.into(),
         tag_prefix: tag_prefix.into(),
         archive_prefix: archive_prefix.into(),
+        executable_name: None,
         app_bundle: asset_stem(&channel.display_name(app_bundle)),
         token_variable: token_variable.into(),
         channel,
@@ -330,6 +331,7 @@ mod tests {
         assert_eq!(subspace.repository, super::RELEASE_REPOSITORY);
         assert_eq!(subspace.tag_prefix, "subspace-desktop-v");
         assert_eq!(subspace.archive_prefix, SUBSPACE_BINARY_NAME);
+        assert_eq!(subspace.executable_name, None);
         assert_eq!(subspace.app_bundle, "Subspace");
         assert_eq!(subspace.token_variable, "SUBSPACE_GITHUB_TOKEN");
     }

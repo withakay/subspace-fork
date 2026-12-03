@@ -198,7 +198,12 @@ fn prepare_startup(
     if let Err(error) = descriptor.apply_default_theme_override(build.default_theme_override) {
         return finish(Err(error.to_string()));
     }
-    subspace_update::cleanup_previous(&descriptor.binary_name);
+    let executable_name = descriptor
+        .update
+        .as_ref()
+        .and_then(|source| source.executable_name.as_deref())
+        .unwrap_or(&descriptor.binary_name);
+    subspace_update::cleanup_previous(executable_name);
     let updates = descriptor.update.is_some();
     warn_prerelease(descriptor, version, args, &route(args, updates));
     if route(args, updates) == StartupRoute::Metadata {
