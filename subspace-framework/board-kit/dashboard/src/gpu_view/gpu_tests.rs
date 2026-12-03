@@ -82,6 +82,52 @@ const RED: wgpu::Color = wgpu::Color {
     a: 1.,
 };
 
+#[test]
+fn caller_owned_offscreen_context_preserves_features_and_renders() {
+    let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+    descriptor.backends = wgpu::Backends::PRIMARY;
+    let instance = wgpu::Instance::new(descriptor);
+    let adapter =
+        match futures::executor::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::LowPower,
+            ..wgpu::RequestAdapterOptions::default()
+        })) {
+            Ok(adapter) => adapter,
+            Err(reason) => {
+                eprintln!("skipped: {reason}");
+                return;
+            }
+        };
+    let optional = super::optional_features(&adapter);
+    eprintln!(
+        "offscreen backend: {:?}, features: {optional:?}",
+        adapter.get_info().backend
+    );
+    assert_eq!(
+        optional,
+        adapter.features()
+            & (wgpu::Features::TIMESTAMP_QUERY
+                | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES)
+    );
+    let (device, queue) =
+        futures::executor::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            required_features: optional,
+            ..wgpu::DeviceDescriptor::default()
+        }))
+        .expect("caller-owned device");
+    let gpu = GpuContext::offscreen(device, queue);
+    assert_eq!(gpu.format, super::TARGET_FORMAT);
+    assert_eq!(gpu.device.features(), optional);
+    let target = solid_target(&gpu, DeviceSize::new(2, 2), RED, 1.);
+    let image = super::readback::Readback::new()
+        .read(&gpu, &target)
+        .expect("offscreen readback");
+    assert_eq!(
+        &image.as_bytes(0).expect("one frame")[..4],
+        [0, 0, 255, 255]
+    );
+}
+
 /// An offscreen target of `size`, cleared to `colour` by [`Solid`].
 fn solid_target(
     gpu: &GpuContext,

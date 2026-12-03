@@ -33,6 +33,7 @@ fn open() -> Result<Arc<Gpu>, String> {
     let (device, queue) =
         futures::executor::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("gpu_view"),
+            required_features: super::optional_features(&adapter),
             required_limits: limits,
             ..wgpu::DeviceDescriptor::default()
         }))

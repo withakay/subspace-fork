@@ -71,6 +71,17 @@ use worker::{Command, FrameRequest, Link, Presented, WorkerEvent};
 /// linear colour.
 pub const TARGET_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8UnormSrgb;
 
+/// Optional features enabled on the shared device when the adapter supports them.
+///
+/// Timestamp queries let renderers measure GPU time. Adapter-specific texture
+/// format features expose the hardware's supported multisample counts.
+/// Renderers must check [`wgpu::Device::features`] before using either feature.
+pub fn optional_features(adapter: &wgpu::Adapter) -> wgpu::Features {
+    adapter.features()
+        & (wgpu::Features::TIMESTAMP_QUERY
+            | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES)
+}
+
 const LOG_TARGET: &str = "gpu_view";
 /// The aspect ratio of a square.
 const SQUARE: f32 = 1.;
@@ -92,6 +103,15 @@ impl GpuContext {
             queue,
             format: TARGET_FORMAT,
         }
+    }
+
+    /// Uses a caller-owned device and its queue for offscreen tests and benchmarks.
+    ///
+    /// The caller selects the device's features and limits. This uses the same
+    /// [`TARGET_FORMAT`] as a view and does not open a window or the shared device.
+    // qual:api - external renderers create contexts for their tests and benchmarks.
+    pub fn offscreen(device: wgpu::Device, queue: wgpu::Queue) -> Self {
+        Self::new(device, queue)
     }
 }
 

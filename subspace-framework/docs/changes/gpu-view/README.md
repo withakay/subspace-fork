@@ -16,6 +16,13 @@ on macOS.
   rendered only after a free buffer is reserved; a held buffer is retried
   without drawing the frame again. Elsewhere it reads each frame back.
 - `GpuContext` gives a renderer the device, queue and target format.
+- `GpuContext::offscreen(device, queue)` uses a caller-owned device and its
+  queue with the view's target format for tests and benchmarks. It does not
+  open a window or the shared device.
+- `optional_features(adapter)` selects supported timestamp queries and
+  adapter-specific texture format features. The shared device enables these;
+  offscreen callers choose their own features and limits. Renderers check
+  the device's features before using optional capabilities.
 - Scroll reaches the owner only when it opts in, so the parent still
   scrolls by default. The view is a tab stop, and releasing it takes its
   images out of GPUI's atlas.
