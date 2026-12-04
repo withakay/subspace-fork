@@ -2,13 +2,19 @@
 //! pull requests, or label dots, comments and assignee for issues, then the
 //! age.
 
+use gpui_kit::component::h_flex;
+use gpui_kit::{
+    AnyElement, App, InteractiveElement as _, IntoElement as _, ParentElement as _, SharedString,
+    Styled as _, TestSupportExt as _, div,
+};
 use subspace_framework::client_github::model::{
     CheckRunState, CheckState, GhItem, GhLabel, GhUser, ItemKind, PrState, ReviewDecision,
     ReviewerState,
 };
 use subspace_framework::dashboard::badge::Pill;
+use subspace_framework::dashboard::list::GLYPH_SLOT_EM;
 use subspace_framework::dashboard::panel::IconName;
-use subspace_framework::dashboard::{Glyph, Group, Row, Tone};
+use subspace_framework::dashboard::{Glyph, Group, Row, Tokens, Tone};
 
 use crate::model::{age, group_by_repo, group_key, same_login, user_initials};
 
@@ -136,6 +142,37 @@ pub fn person_glyph(user: Option<&GhUser>, account: &str) -> Glyph {
         Some(user) => Glyph::new(user_initials(user), person_tone(&user.login, account)),
         None => Glyph::new("··", Tone::Muted),
     }
+}
+
+/// Compact trailing fields for a PR row. Keep the two status slots fixed;
+/// size the remaining fields to their text rather than its legacy padding.
+// qual:allow(test_quality, untested) reason: "Reached through ListDashboard::row_trailing, which the call graph cannot follow; only_full_detail_uses_classic_pr_metadata_in_the_list renders it and checks its fixed slots and mode switching."
+pub fn compact_pr_metadata(row: &Row, cx: &App) -> AnyElement {
+    let tokens = Tokens::current(cx);
+    h_flex()
+        .flex_shrink_0()
+        .items_center()
+        .gap_2()
+        .children(row.trailing.iter().enumerate().map(|(index, glyph)| {
+            let cell = div()
+                .id(SharedString::from(format!(
+                    "github-pr-metadata:{}:{index}",
+                    row.key
+                )))
+                .test_support()
+                .flex_shrink_0()
+                .text_size(tokens.secondary_size())
+                .text_color(tokens.glyph(glyph));
+            if index < 2 {
+                cell.w(tokens.row_font * GLYPH_SLOT_EM)
+                    .flex()
+                    .justify_center()
+                    .child(glyph.text.clone())
+            } else {
+                cell.child(SharedString::from(glyph.text.trim().to_owned()))
+            }
+        }))
+        .into_any_element()
 }
 
 const HEX_RADIX: u32 = 16;

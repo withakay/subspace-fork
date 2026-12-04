@@ -23,7 +23,12 @@ pub(super) fn body(board: &Github, item: &GhItem, cx: &App) -> AnyElement {
         .test_support()
         .w_full()
         .min_w_0()
-        .child(detail::props(&summary, Some(state_icon(item)), &tokens))
+        .child(detail::inspector_props(
+            &summary,
+            state_icon(item),
+            &tokens,
+            cx,
+        ))
         .child(detail::panel_extra(
             board.panel_input(item, &tokens),
             &tokens,

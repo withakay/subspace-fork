@@ -24,6 +24,8 @@ mod sample;
 mod search_index;
 mod store;
 
+pub use rows::compact_pr_metadata;
+
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -1951,6 +1953,10 @@ impl ListDashboard for Github {
                 .test_support()
                 .into_any_element(),
         )
+    }
+
+    fn row_trailing(&self, row: &Row, cx: &App) -> Option<AnyElement> {
+        (self.full_detail && self.kind() == ItemKind::Pr).then(|| compact_pr_metadata(row, cx))
     }
 
     fn list(&self) -> &ListState {

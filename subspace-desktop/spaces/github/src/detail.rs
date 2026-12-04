@@ -3,8 +3,8 @@
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Div, FontWeight, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    AnyElement, App, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div,
     px,
 };
 use subspace_framework::client_github::model::{
@@ -12,7 +12,7 @@ use subspace_framework::client_github::model::{
 };
 use subspace_framework::dashboard::badge::Pill;
 use subspace_framework::dashboard::list::{Detail, ServiceLink};
-use subspace_framework::dashboard::{Tokens, Tone};
+use subspace_framework::dashboard::{Tokens, Tone, heading_font};
 
 mod actions;
 mod panel;
@@ -203,23 +203,47 @@ const TITLE_SIZE_PX: f32 = 16.;
 const PROPERTY_HEIGHT_PX: f32 = 28.;
 const LABEL_WIDTH_PX: f32 = 96.;
 
-/// The panel frame's properties, for the panel over the diff view and the
-/// full detail in the inspector (the shared list draws its own). `state`
-/// draws the State property as GitHub's state pill.
+/// The panel frame's properties for the panel over the diff view.
 pub fn props(
     detail: &Detail,
     state: Option<(subspace_framework::dashboard::panel::IconName, Tone)>,
     tokens: &Tokens,
 ) -> Div {
+    let title = detail_title(detail, tokens).text_size(px(TITLE_SIZE_PX));
+    props_with_title(detail, state, tokens, title)
+}
+
+/// The full inspector uses the Classic list panel's heading role.
+pub(crate) fn inspector_props(
+    detail: &Detail,
+    state: (subspace_framework::dashboard::panel::IconName, Tone),
+    tokens: &Tokens,
+    cx: &App,
+) -> Div {
+    let title = detail_title(detail, tokens)
+        .id("gh-detail-title")
+        .test_support()
+        .font_family(heading_font(cx))
+        .text_size(tokens.heading_size(TITLE_SIZE_PX));
+    props_with_title(detail, Some(state), tokens, title)
+}
+
+fn detail_title(detail: &Detail, tokens: &Tokens) -> Div {
+    div()
+        .mb(px(TITLE_GAP_PX))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(tokens.fg_strong)
+        .child(detail.title.clone())
+}
+
+fn props_with_title(
+    detail: &Detail,
+    state: Option<(subspace_framework::dashboard::panel::IconName, Tone)>,
+    tokens: &Tokens,
+    title: impl IntoElement,
+) -> Div {
     v_flex()
-        .child(
-            div()
-                .mb(px(TITLE_GAP_PX))
-                .text_size(px(TITLE_SIZE_PX))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(tokens.fg_strong)
-                .child(detail.title.clone()),
-        )
+        .child(title)
         .text_size(tokens.row_font)
         .children(detail.props.iter().map(|(label, value)| {
             h_flex()
