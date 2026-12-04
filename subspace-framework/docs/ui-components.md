@@ -250,6 +250,7 @@ must exist.
 
 | Entry | Why it has no card |
 | --- | --- |
+| `accent` | No independent visual component: contrast descriptions and theme-document lint for the accent treatments shown in `glass::nav_button`, lozenges and icon buttons. |
 | `alerts` | No visual component: stored sound and notification choices. |
 | `artwork` | No visual component: board-owned embedded assets. |
 | `chat_sessions` | No visual component: session snapshots for host chat. |

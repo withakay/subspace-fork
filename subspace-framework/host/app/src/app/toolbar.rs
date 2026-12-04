@@ -246,7 +246,7 @@ impl SubspaceApp {
         h_flex()
             .flex_shrink_0()
             .gap_1()
-            .text_color(tokens.accent)
+            .text_color(tokens.accent_text())
             .child(IconName::Maximize)
             .child("Canvas gallery")
     }

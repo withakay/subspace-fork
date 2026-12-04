@@ -84,7 +84,7 @@ fn link(
     tokens: &crate::Tokens,
     marked: bool,
 ) -> Link {
-    let accent = tokens.accent;
+    let accent = tokens.accent_text();
     let hover_foreground = tokens.fg_strong;
     let focus_background = tokens.select;
     Link::new(id)

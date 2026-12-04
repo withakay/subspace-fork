@@ -4,9 +4,11 @@
 
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::{Colorize as _, Selectable as _};
-use gpui_kit::{App, Hsla, Styled as _, transparent_black};
+use gpui_kit::{App, Hsla, Rgba, Styled as _, transparent_black};
 
 use crate::Tokens;
+use crate::accent::Mark;
+use crate::contrast::TEXT_CONTRAST;
 use crate::glass::{CONTROL_PRESSED, CONTROL_REST, EDGE, tint};
 use crate::tokens::{ButtonFinish, ToolbarLook};
 
@@ -46,10 +48,13 @@ pub struct Paint {
 /// the state reads without hovering and not by colour alone; glass is lit
 /// glass.
 pub fn paint(look: ToolbarLook, on: bool, tokens: &Tokens, glyph: Hsla) -> Paint {
-    let stronger = |tone: Hsla, factor: f32| tone.alpha(tone.a * factor);
     let clear = transparent_black();
     let flat_on = on && look.hover == ButtonFinish::Flat;
-    let on_glyph = tokens.accent.mix_oklab(tokens.fg_strong, ON_GLYPH_MIX);
+    let on_glyph = if flat_on {
+        latched_mark(tokens).drawn()
+    } else {
+        glyph
+    };
     let (rest, edge) = match (flat_on, look.rest) {
         (true, _) => (tokens.button_on, clear),
         (false, ButtonFinish::Flat) => (clear, clear),
@@ -59,10 +64,7 @@ pub fn paint(look: ToolbarLook, on: bool, tokens: &Tokens, glyph: Hsla) -> Paint
         ),
     };
     let (hover, pressed) = match (flat_on, look.hover) {
-        (true, _) => (
-            stronger(tokens.button_on, ON_HOVER),
-            stronger(tokens.button_on, PRESSED),
-        ),
+        (true, _) => latched_fills(tokens),
         (false, ButtonFinish::Flat) => {
             (tokens.button_hover, stronger(tokens.button_hover, PRESSED))
         }
@@ -91,11 +93,58 @@ pub fn glyph_latch(look: ToolbarLook, on: bool, tokens: &Tokens, glyph: Hsla) ->
     if !on {
         return off;
     }
+    let accent = glyph_latch_mark(tokens, look).drawn();
     Paint {
-        glyph: tokens.accent,
-        hover_glyph: tokens.accent,
+        glyph: accent,
+        hover_glyph: accent,
         ..off
     }
+}
+
+fn stronger(tone: Hsla, factor: f32) -> Hsla {
+    tone.alpha(tone.a * factor)
+}
+
+fn latched_fills(tokens: &Tokens) -> (Hsla, Hsla) {
+    (
+        stronger(tokens.button_on, ON_HOVER),
+        stronger(tokens.button_on, PRESSED),
+    )
+}
+
+fn on_toolbars(tokens: &Tokens, fills: [Hsla; 3]) -> Vec<Rgba> {
+    [
+        tokens.chrome,
+        tokens.bg,
+        tokens.pane,
+        tokens.sidebar,
+        tokens.surface,
+    ]
+    .iter()
+    .flat_map(|surface| fills.map(|fill| tokens.backdrop(&[*surface, fill])))
+    .collect()
+}
+
+pub(crate) fn latched_mark(tokens: &Tokens) -> Mark {
+    let (hover, pressed) = latched_fills(tokens);
+    Mark::new(
+        "latched button glyph",
+        tokens.accent.mix_oklab(tokens.fg_strong, ON_GLYPH_MIX),
+        on_toolbars(tokens, [tokens.button_on, hover, pressed]),
+        TEXT_CONTRAST,
+        tokens,
+    )
+}
+
+pub(crate) fn glyph_latch_mark(tokens: &Tokens, look: ToolbarLook) -> Mark {
+    let off = paint(look, false, tokens, tokens.fg);
+    Mark::new(
+        "glyph latch",
+        tokens.accent,
+        on_toolbars(tokens, [off.rest, off.hover, off.pressed]),
+        TEXT_CONTRAST,
+        tokens,
+    )
 }
 
 /// Dress a native button in `paint`. The transparent hairline of a flat

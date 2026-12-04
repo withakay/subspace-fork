@@ -81,6 +81,9 @@ If you want to build a Space or know what the Framework offers one, read
 
 ## Change records
 
+- [Legible accent treatments](changes/legible-accent/README.md):
+  measured accent colours and theme lint that retain current glass and lozenges.
+
 - [Quiet refresh and shared detail header](changes/quiet-refresh-detail-header/README.md):
   retained-data state, change-reporting lists and common detail controls.
 

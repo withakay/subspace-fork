@@ -4,8 +4,8 @@
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{BoxShadow, Hsla, InteractiveElement, Rgba, Styled, px};
 
+use crate::accent::Mark;
 use crate::contrast::composite;
-use crate::toggle::track::legible_at;
 use crate::tokens::{JoinedLozenge, Tokens};
 
 /// The fill of a chosen lozenge: the accent, faint, as on the current
@@ -41,28 +41,58 @@ pub(crate) struct Chosen {
 /// The surfaces a lozenge sits on, each over the window background: a
 /// navigator strip, the window, a pane and a dialog or panel.
 pub(crate) fn surfaces(tokens: &Tokens) -> [Rgba; 4] {
-    let base: Rgba = tokens.bg.into();
     [tokens.sidebar, tokens.bg, tokens.pane, tokens.surface]
-        .map(|surface| composite(surface.into(), base))
+        .map(|surface| tokens.backdrop(&[surface]))
 }
 
 pub(crate) fn chosen_colours(tokens: &Tokens) -> Chosen {
+    Chosen {
+        outline: outline_mark(tokens).drawn(),
+        fill: tokens.accent.opacity(CHOSEN_FILL),
+        label: label_mark(tokens).drawn(),
+    }
+}
+
+pub(crate) fn label_mark(tokens: &Tokens) -> Mark {
+    let fill = tokens.accent.opacity(CHOSEN_FILL);
+    let filled = surfaces(tokens).map(|surface| composite(fill.into(), surface));
+    Mark::new(
+        "chosen lozenge label",
+        tokens.accent,
+        filled.to_vec(),
+        LABEL_CONTRAST,
+        tokens,
+    )
+}
+
+pub(crate) fn outline_mark(tokens: &Tokens) -> Mark {
     let surfaces = surfaces(tokens);
     let fill = tokens.accent.opacity(CHOSEN_FILL);
     let filled = surfaces.map(|surface| composite(fill.into(), surface));
     // An unchosen lozenge's outline, beside which the chosen one must read.
     let outlined = surfaces.map(|surface| composite(tokens.line.into(), surface));
+    let joined = surfaces.map(|surface| {
+        composite(
+            joined_glass(tokens, tokens.controls.joined_lozenge.glass).into(),
+            surface,
+        )
+    });
+    let joined_outline = joined.map(|surface| composite(tokens.line.into(), surface));
     let backgrounds: Vec<Rgba> = surfaces
         .iter()
         .chain(&filled)
         .chain(&outlined)
+        .chain(&joined)
+        .chain(&joined_outline)
         .copied()
         .collect();
-    Chosen {
-        outline: legible_at(tokens.accent, tokens.fg, &backgrounds, OUTLINE_CONTRAST),
-        fill,
-        label: legible_at(tokens.accent, tokens.fg, &filled, LABEL_CONTRAST),
-    }
+    Mark::new(
+        "chosen lozenge outline",
+        tokens.accent,
+        backgrounds,
+        OUTLINE_CONTRAST,
+        tokens,
+    )
 }
 
 /// The pill a lozenge is drawn in: a rounded `line` outline, or the chosen

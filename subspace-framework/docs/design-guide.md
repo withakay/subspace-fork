@@ -163,6 +163,13 @@ controls, including the gap after **Add a Space**.
     Actions overflow in a narrow panel. Refresh turns its own glyph while
     busy. Do not add a busy underline or a second loading spinner to the
     status bar. A product's existing toolbar activity mark stays.
+13. **Accent marks must remain legible.** Use `Tokens::accent_text` for
+    accent text and `accent_outline` for outlines and focus borders.
+    Text and labelled glyphs need 4.5:1 contrast; outlines need 3:1, after
+    compositing the actual background. Shared controls expose their measured
+    treatments through `accent::marks`. Passing colours stay unchanged;
+    failing colours move towards strong text. Glass selection keeps its
+    neutral material and the joined lozenges keep their dimensions and dividers.
 
 ### Inspector tabs
 

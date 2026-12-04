@@ -18,6 +18,8 @@ use gpui_kit::{
 };
 
 use crate::Tokens;
+use crate::accent::Mark;
+use crate::contrast::{NON_TEXT_CONTRAST, TEXT_CONTRAST};
 
 /// The fill's top and bottom alpha, relative to the `glass` tone: light
 /// gathers at the top of the capsule.
@@ -110,7 +112,7 @@ pub fn material(selected: bool, tokens: &Tokens) -> Option<Material> {
 pub fn accent_material(selected: bool, tokens: &Tokens) -> Option<Material> {
     selected.then(|| Material {
         fill: tokens.accent.opacity(ACCENT_FILL).into(),
-        edge: tokens.accent.opacity(ACCENT_RING),
+        edge: ring_mark(tokens).drawn(),
         shadows: Vec::new(),
     })
 }
@@ -120,9 +122,55 @@ pub fn accent_material(selected: bool, tokens: &Tokens) -> Option<Material> {
 pub fn label_color(selected: bool, tokens: &Tokens) -> Hsla {
     match (selected, tokens.controls.liquid_glass) {
         (true, true) => tokens.fg_strong,
-        (true, false) => tokens.accent,
+        (true, false) => label_mark(tokens).drawn(),
         (false, _) => tokens.fg,
     }
+}
+
+/// Flat navigation labels on their accent fill. The glass material's
+/// strong foreground and selection edge are deliberately unchanged.
+pub fn label_mark(tokens: &Tokens) -> Mark {
+    let backgrounds = [tokens.chrome, tokens.sidebar]
+        .map(|bar| tokens.backdrop(&[bar, tokens.accent.opacity(ACCENT_FILL)]));
+    Mark::new(
+        "current Space label",
+        tokens.accent,
+        backgrounds.to_vec(),
+        TEXT_CONTRAST,
+        tokens,
+    )
+}
+
+pub fn ring_mark(tokens: &Tokens) -> Mark {
+    let backgrounds = [tokens.chrome, tokens.sidebar]
+        .into_iter()
+        .flat_map(|bar| {
+            [
+                tokens.backdrop(&[bar]),
+                tokens.backdrop(&[bar, tokens.accent.opacity(ACCENT_FILL)]),
+            ]
+        })
+        .collect();
+    Mark::new(
+        "current Space ring",
+        tokens.accent.opacity(ACCENT_RING),
+        backgrounds,
+        NON_TEXT_CONTRAST,
+        tokens,
+    )
+}
+
+/// Count text inside an accent badge on either navigation bar.
+pub fn count_mark(tokens: &Tokens) -> Mark {
+    let backgrounds =
+        [tokens.chrome, tokens.sidebar].map(|bar| tokens.backdrop(&[bar, tokens.accent]));
+    Mark::new(
+        "navigation count",
+        tokens.bg,
+        backgrounds.to_vec(),
+        TEXT_CONTRAST,
+        tokens,
+    )
 }
 
 /// One navigation destination: a capsule `height` tall that is glass when

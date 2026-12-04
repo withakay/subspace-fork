@@ -1,5 +1,7 @@
 //! Theme and font registration for the application.
 
+#[cfg(test)]
+mod accent_tests;
 mod document;
 mod fonts;
 mod loader;
@@ -753,8 +755,20 @@ mod tests {
             (flat::LIGHT_HOVER, flat::LIGHT_ON)
         };
         let accent = colour("primary.background");
+        // Contrast-aware paint needs the variant's real toolbar backgrounds,
+        // not the dark defaults this fixture previously inherited.
+        let surface = |key: &str| {
+            theme["colors"][key]
+                .as_str()
+                .map_or_else(|| colour("background"), |_| colour(key))
+        };
         subspace_dashboard::Tokens {
             accent,
+            bg: colour("background"),
+            chrome: surface("title_bar.background"),
+            pane: surface("muted.background"),
+            sidebar: surface("sidebar.background"),
+            surface: surface("popover.background"),
             fg_strong: colour("caret"),
             button_hover: Hsla::from(rgba(hover)),
             button_on: accent.opacity(on),

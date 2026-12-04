@@ -10,15 +10,13 @@
 //! background (knob), then towards black or white, until it passes. When no
 //! step passes, the step with the highest worst-case contrast wins.
 
-use gpui_kit::component::{Colorize as _, Theme};
-use gpui_kit::{Hsla, Rgba, black, white};
+use gpui_kit::component::Theme;
+use gpui_kit::{Hsla, Rgba};
 
-use crate::contrast::{composite, ratio_over};
+use crate::contrast::composite;
 
 /// WCAG 1.4.11 non-text contrast for a control's identifying outline.
 pub const SWITCH_CONTRAST: f64 = 3.0;
-/// Mix steps from the theme colour (0) to each target colour (all steps).
-const MIX_STEPS: u16 = 40;
 
 /// Off track, on track and knob colours that meet [`SWITCH_CONTRAST`].
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -92,45 +90,13 @@ fn legible(color: Hsla, target: Hsla, backgrounds: &[Rgba]) -> Hsla {
 /// `color` when it keeps `ratio` on every background; otherwise the first
 /// step towards `target`, black or white that does; otherwise the best step.
 pub(crate) fn legible_at(color: Hsla, target: Hsla, backgrounds: &[Rgba], ratio: f64) -> Hsla {
-    let candidates = candidates(color, target);
-    candidates
-        .iter()
-        .copied()
-        .find(|candidate| worst(*candidate, backgrounds) >= ratio)
-        .unwrap_or_else(|| best(&candidates, backgrounds))
-}
-
-/// `color`, then steps from it towards `target`, black and white in turn.
-fn candidates(color: Hsla, target: Hsla) -> Vec<Hsla> {
-    std::iter::once(color)
-        .chain([target, black(), white()].into_iter().flat_map(|goal| {
-            (1..=MIX_STEPS).map(move |step| {
-                color.mix_oklab(goal, 1.0 - f32::from(step) / f32::from(MIX_STEPS))
-            })
-        }))
-        .collect()
-}
-
-/// The lowest contrast of `color` against any background.
-pub(crate) fn worst(color: Hsla, backgrounds: &[Rgba]) -> f64 {
-    backgrounds
-        .iter()
-        .map(|background| ratio_over(color.into(), *background))
-        .fold(f64::INFINITY, f64::min)
-}
-
-/// The candidate with the highest worst-case contrast.
-fn best(candidates: &[Hsla], backgrounds: &[Rgba]) -> Hsla {
-    candidates
-        .iter()
-        .copied()
-        .max_by(|a, b| worst(*a, backgrounds).total_cmp(&worst(*b, backgrounds)))
-        .unwrap_or(black())
+    crate::contrast::legible(color, target, backgrounds, ratio)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{SWITCH_CONTRAST, legible, worst};
+    use super::{SWITCH_CONTRAST, legible};
+    use crate::contrast::worst;
     use gpui_kit::{Hsla, Rgba, black, rgb, white};
 
     fn solid(hex: u32) -> Hsla {

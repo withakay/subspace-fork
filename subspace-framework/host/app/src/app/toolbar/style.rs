@@ -87,5 +87,6 @@ pub(in crate::app) fn shell_button(
 /// A navigation item's count. The glass capsule is neutral, so the badge
 /// keeps one accent treatment whether or not its board is current.
 pub(crate) fn tab_badge(badge: SharedString, tokens: &Tokens, cx: &App) -> Div {
-    badge::badge(badge, tokens.accent, tokens.bg).font_family(cx.theme().font_family.clone())
+    let count = subspace_dashboard::glass::count_mark(tokens).drawn();
+    badge::badge(badge, tokens.accent, count).font_family(cx.theme().font_family.clone())
 }

@@ -1,7 +1,12 @@
 //! WCAG contrast for text, focus indicators and control outlines after sRGB
 //! alpha compositing. The theme designer and the switch track rule use it.
 
-use gpui_kit::{Rgba, component::try_parse_color};
+use gpui_kit::component::{Colorize as _, try_parse_color};
+use gpui_kit::{Hsla, Rgba, black, white};
+
+pub const TEXT_CONTRAST: f64 = 4.5;
+pub const NON_TEXT_CONTRAST: f64 = 3.0;
+const MIX_STEPS: u16 = 40;
 
 // WCAG 2 relative luminance and sRGB transfer-function constants.
 const BLACK_LEVEL: f64 = 0.05;
@@ -71,6 +76,39 @@ pub fn composite(foreground: Rgba, background: Rgba) -> Rgba {
 
 fn contrast(foreground: Rgba, background: Rgba) -> f64 {
     luminance_ratio(luminance(foreground), luminance(background))
+}
+
+/// Keeps a passing colour unchanged. Otherwise moves towards the theme's
+/// text colour, black, then white until every opaque background passes.
+/// If no candidate passes, returns the best worst-case contrast.
+pub fn legible(color: Hsla, target: Hsla, backgrounds: &[Rgba], minimum: f64) -> Hsla {
+    let mut best = color;
+    let mut best_ratio = worst(color, backgrounds);
+    if best_ratio >= minimum {
+        return color;
+    }
+    for goal in [target, black(), white()] {
+        for step in 1..=MIX_STEPS {
+            let candidate = color.mix_oklab(goal, 1.0 - f32::from(step) / f32::from(MIX_STEPS));
+            let ratio = worst(candidate, backgrounds);
+            if ratio >= minimum {
+                return candidate;
+            }
+            if ratio > best_ratio {
+                best = candidate;
+                best_ratio = ratio;
+            }
+        }
+    }
+    best
+}
+
+/// Lowest contrast after compositing on each opaque background.
+pub fn worst(color: Hsla, backgrounds: &[Rgba]) -> f64 {
+    backgrounds
+        .iter()
+        .map(|background| ratio_over(color.into(), *background))
+        .fold(f64::INFINITY, f64::min)
 }
 
 fn luminance_ratio(first: f64, second: f64) -> f64 {

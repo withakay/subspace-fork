@@ -129,6 +129,9 @@ pub(crate) fn nav_buttons(
     zero_fill_and_lift.controls.liquid_glass = true;
     zero_fill_and_lift.controls.glass_fill_opacity = 0.;
     zero_fill_and_lift.controls.glass_shadow_opacity = 0.;
+    let mut faint_accent = *tokens;
+    faint_accent.controls.liquid_glass = false;
+    faint_accent.accent = tokens.chrome;
     vec![
         sample(
             "Current destination and two others",
@@ -137,6 +140,10 @@ pub(crate) fn nav_buttons(
         sample(
             "Liquid glass with no fill or lift",
             nav_row("gallery-nav-zero-fill-and-lift", &zero_fill_and_lift, cx),
+        ),
+        sample(
+            "Flat selection with a deliberately faint accent, corrected for contrast",
+            nav_row("gallery-nav-faint-accent", &faint_accent, cx),
         ),
     ]
 }
