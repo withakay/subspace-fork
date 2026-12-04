@@ -152,4 +152,4 @@ use scroll_lines::lines;
 mod panel_view;
 
 use panel_view::detail_panel;
-pub use panel_view::render_body;
+pub use panel_view::{detail_actions, render_body};

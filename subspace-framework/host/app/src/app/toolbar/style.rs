@@ -1,11 +1,10 @@
 use super::super::cover::cover_while_open;
 use super::super::{SubspaceApp, save_prefs};
-use super::{BUSY_BAR_HEIGHT, BUSY_BAR_OFFSET};
 use crate::toolbar_labels::ToolbarControl;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::{ActiveTheme as _, Icon, Selectable as _, Sizable as _};
-use gpui_kit::{App, Context, Div, IntoElement, SharedString, Styled as _, WeakEntity, div, px};
+use gpui_kit::{App, Context, Div, IntoElement, SharedString, Styled as _, WeakEntity};
 use subspace_dashboard::anchored::AnchoredContextMenuExt as _;
 use subspace_dashboard::icon_button::IconButton;
 use subspace_dashboard::{Tokens, badge};
@@ -83,16 +82,6 @@ pub(in crate::app) fn shell_button(
 ) -> impl IntoElement {
     let label = control.shows_label(cx).then(|| control.label().into());
     with_label_menu(sized_button(button, icon, label, false), control, cx)
-}
-
-pub(super) fn busy_bar(tokens: &Tokens) -> Div {
-    div()
-        .absolute()
-        .left_0()
-        .right_0()
-        .bottom(px(BUSY_BAR_OFFSET))
-        .h(px(BUSY_BAR_HEIGHT))
-        .bg(tokens.accent)
 }
 
 /// A navigation item's count. The glass capsule is neutral, so the badge

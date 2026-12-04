@@ -42,6 +42,8 @@ Data caching and refresh
 - [ ] Stored choices in `prefs` survive a restart
 - [ ] Persists its data in the framework store (board storage API), or not applicable because …
 - [ ] Loaded data shown from the store first, then refreshed
+- [ ] Pending, unchanged and failed refreshes retain valid content, selection, scroll, focus and drafts; account, scope or access changes clear it and stale responses are rejected
+- [ ] Detail headers use `panel::header_strip` or `Inspector::detail_header`; `ListDashboard::refresh_detail` refreshes the item without replacing usable content
 - [ ] Automatic refresh honours `refresh::enabled` and `interval`; nothing blocks the UI thread
 
 Search

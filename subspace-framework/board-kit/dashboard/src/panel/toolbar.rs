@@ -1,6 +1,6 @@
 use super::{
-    BAR_HEADING_SIZE_PX, BAR_PADDING_X_PX, PanelActions, PanelHeader, add_to_chat_button,
-    icon_button, service_link,
+    BAR_HEADING_SIZE_PX, BAR_PADDING_X_PX, PanelActions, PanelHeader, PanelRefresh,
+    add_to_chat_button, icon_button,
 };
 use crate::{
     Tokens,
@@ -14,8 +14,8 @@ use crate::{
 use gpui_kit::component::{h_flex, menu::PopupMenuItem};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    Styled as _, TestSupportExt as _, Window, div, px,
+    AnyElement, App, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Role,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div, px,
 };
 use std::rc::Rc;
 use subspace_lucide::IconName;
@@ -37,9 +37,9 @@ pub(super) fn render(
     let toolbar = window.use_keyed_state("detail-panel-actions", cx, |_, _| {
         OverflowToolbar::new(Vec::new())
     });
-    let units = units(&header, &actions);
-    toolbar.update(cx, |toolbar, cx| toolbar.set_units(units, cx));
     let close = actions.close.clone();
+    let units = units(&header, actions);
+    toolbar.update(cx, |toolbar, cx| toolbar.set_units(units, cx));
     let height = strip_height(window, cx);
     // The bar is a workspace dock header: exactly as tall as the pane's tab
     // strip, its title on the shared text edge, and Close last, outside
@@ -74,8 +74,16 @@ pub(super) fn render(
         .into_any_element()
 }
 
-fn title(tokens: &Tokens, header: PanelHeader, cx: &App) -> Div {
+fn title(tokens: &Tokens, header: PanelHeader, cx: &App) -> impl IntoElement {
+    let subtitle = header.subtitle();
+    let name = subtitle.as_ref().map_or_else(
+        || header.kind.to_string(),
+        |subtitle| format!("{} · {subtitle}", header.kind),
+    );
     h_flex()
+        .id("panel-header-title")
+        .role(Role::Heading)
+        .aria_label(name)
         .flex_1()
         .min_w_16()
         .gap_2()
@@ -99,14 +107,17 @@ fn title(tokens: &Tokens, header: PanelHeader, cx: &App) -> Div {
                 .text_color(tokens.fg_strong)
                 .child(header.kind),
         )
-        .child(
-            truncated::text("panel-header-id", header.label.unwrap_or(header.id))
-                .flex_1()
-                .text_color(tokens.muted),
-        )
+        .when_some(subtitle, |title, subtitle| {
+            title.child(
+                truncated::text("panel-header-id", subtitle)
+                    .flex_1()
+                    .text_color(tokens.muted),
+            )
+        })
+        .test_support()
 }
 
-fn units(header: &PanelHeader, actions: &PanelActions) -> Vec<OverflowUnit> {
+fn units(header: &PanelHeader, actions: PanelActions) -> Vec<OverflowUnit> {
     let mut units = Vec::new();
     if let Some(step) = &actions.step {
         for (id, icon, label, direction) in [
@@ -122,6 +133,10 @@ fn units(header: &PanelHeader, actions: &PanelActions) -> Vec<OverflowUnit> {
             ));
         }
     }
+    units.extend(actions.refresh.map(refresh_unit));
+    if let Some(link) = &header.link {
+        units.push(link_unit(link.clone()));
+    }
     units.push(OverflowUnit::inline(
         "panel-add-to-chat",
         INITIAL_UNIT_WIDTH_PX,
@@ -132,13 +147,11 @@ fn units(header: &PanelHeader, actions: &PanelActions) -> Vec<OverflowUnit> {
                 .action(Box::new(crate::AddToChat))
         })],
     ));
-    if let Some(link) = &header.link {
-        units.push(link_unit(link.clone()));
-    }
+    units.extend(actions.extra);
     units
 }
 
-fn callback_unit(
+pub(super) fn callback_unit(
     id: &'static str,
     icon: IconName,
     label: &'static str,
@@ -162,18 +175,60 @@ fn callback_unit(
 }
 
 fn link_unit(link: ServiceLink) -> OverflowUnit {
-    let popup_link = link.clone();
+    let service = link
+        .label
+        .trim_end_matches('↗')
+        .trim()
+        .trim_start_matches("Open in ");
+    let name: gpui_kit::SharedString = format!("Open in {service}").into();
+    let popup_name = name.clone();
+    let url = link.url;
+    let popup_url = url.clone();
     OverflowUnit::inline(
         "panel-link",
         INITIAL_UNIT_WIDTH_PX,
-        move |_, _| service_link("panel-link", link.clone()),
+        move |_, _| {
+            let url = url.clone();
+            crate::action::icon_button(
+                "panel-link",
+                crate::action::Intent::Quiet,
+                IconName::ArrowUpRight,
+                name.clone(),
+            )
+            .on_click(move |_, _, cx| {
+                crate::links::open(&url, cx);
+            })
+        },
         vec![PopupEntry::new(move || {
-            let url = popup_link.url.clone();
-            PopupMenuItem::new(popup_link.label.clone())
+            let url = popup_url.clone();
+            PopupMenuItem::new(popup_name.clone())
                 .icon(IconName::ExternalLink)
                 .on_click(move |_, _, cx| {
                     crate::links::open(&url, cx);
                 })
+        })],
+    )
+}
+
+fn refresh_unit(refresh: PanelRefresh) -> OverflowUnit {
+    let PanelRefresh { busy, on_refresh } = refresh;
+    let popup = on_refresh.clone();
+    OverflowUnit::inline(
+        "panel-refresh",
+        INITIAL_UNIT_WIDTH_PX,
+        move |_, _| {
+            let on_refresh = on_refresh.clone();
+            icon_button("panel-refresh", IconName::RefreshCw, "Refresh")
+                .spins_glyph()
+                .loading(busy)
+                .on_click(move |_, window, cx| on_refresh(window, cx))
+        },
+        vec![PopupEntry::new(move || {
+            let on_refresh = popup.clone();
+            PopupMenuItem::new("Refresh")
+                .icon(IconName::RefreshCw)
+                .disabled(busy)
+                .on_click(move |_, window, cx| on_refresh(window, cx))
         })],
     )
 }

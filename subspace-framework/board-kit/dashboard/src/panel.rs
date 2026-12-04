@@ -120,6 +120,13 @@ pub type StepCallback = Rc<dyn Fn(isize, &mut Window, &mut App)>;
 pub struct PanelActions {
     close: Rc<dyn Fn(&mut Window, &mut App)>,
     step: Option<StepCallback>,
+    refresh: Option<PanelRefresh>,
+    extra: Vec<crate::overflow_toolbar::OverflowUnit>,
+}
+
+struct PanelRefresh {
+    busy: bool,
+    on_refresh: Rc<dyn Fn(&mut Window, &mut App)>,
 }
 
 impl PanelActions {
@@ -130,7 +137,74 @@ impl PanelActions {
         Self {
             close: Rc::new(on_close),
             step: on_step,
+            refresh: None,
+            extra: Vec::new(),
         }
+    }
+
+    /// Refresh after previous and next. Busy disables duplicate reads.
+    pub fn refresh(
+        mut self,
+        busy: bool,
+        on_refresh: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.refresh = Some(PanelRefresh {
+            busy,
+            on_refresh: Rc::new(on_refresh),
+        });
+        self
+    }
+
+    /// An extra control after Open and Add to chat, with an overflow path.
+    pub fn action(mut self, unit: crate::overflow_toolbar::OverflowUnit) -> Self {
+        self.extra.push(unit);
+        self
+    }
+
+    pub fn button(
+        self,
+        id: &'static str,
+        icon: IconName,
+        label: &'static str,
+        on_click: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.action(toolbar::callback_unit(id, icon, label, Rc::new(on_click)))
+    }
+}
+
+/// The same one-line detail header for a frame or a workspace inspector.
+pub fn header_strip(
+    header: PanelHeader,
+    actions: PanelActions,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    toolbar::render(&Tokens::current(cx), header, actions, window, cx)
+}
+
+/// UUIDs and long hexadecimal keys are not useful visible subtitles.
+pub fn is_opaque_id(text: &str) -> bool {
+    const LONG_HEX: usize = 16;
+    const UUID_LENGTH: usize = 36;
+    const UUID_DASHES: [usize; 4] = [8, 13, 18, 23];
+    let uuid = text.len() == UUID_LENGTH
+        && text.bytes().enumerate().all(|(index, byte)| {
+            if UUID_DASHES.contains(&index) {
+                byte == b'-'
+            } else {
+                byte.is_ascii_hexdigit()
+            }
+        });
+    uuid || (text.len() >= LONG_HEX && text.bytes().all(|byte| byte.is_ascii_hexdigit()))
+}
+
+impl PanelHeader {
+    /// A friendly label or readable key. The real ID remains available to copy.
+    pub fn subtitle(&self) -> Option<SharedString> {
+        self.label
+            .clone()
+            .or_else(|| Some(self.id.clone()))
+            .filter(|text| !text.is_empty() && !is_opaque_id(text))
     }
 }
 

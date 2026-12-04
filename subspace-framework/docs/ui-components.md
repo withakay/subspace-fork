@@ -164,6 +164,14 @@ Direct GPUI Kit buttons remain in the Terminal paste confirmation
 
 ## Shared dashboard surfaces
 
+`panel::header_strip` is the common detail header, also used by
+`workspace::Inspector::detail_header`. `PanelActions::refresh` adds a
+busy-aware Refresh after navigation; `action` and `button` add controls that
+also have overflow entries. Close stays outside overflow. The kind and
+readable subtitle form one heading; opaque keys remain in copy actions.
+`IconButton::spins_glyph` keeps the Refresh glyph while it turns. The
+gallery's inspector card shows ready and busy headers at different widths.
+
 The public modules in
 [`board-kit/dashboard/src/lib.rs`](../board-kit/dashboard/src/lib.rs) divide into UI
 widgets, presentation helpers, and UI support. The table includes all of them so
@@ -259,7 +267,7 @@ must exist.
 | `notifications` | No visual component: OS notification requests. |
 | `prefetch` | No visual component: background detail fetching. |
 | `prefs` | No visual component: stored choices and caches. |
-| `refresh` | No visual component: automatic refresh timing. |
+| `refresh` | No visual component: automatic refresh timing, `Refreshing<T>` to retain valid content during a read, and `set_if_changed` for model comparison. The owner rejects stale responses and resets on account, scope or access changes. |
 | `retained` | No visual component: retained-content permits. |
 | `reveal_focus` | A layout-only helper that scrolls an existing control into view when it gains focus. |
 | `search_adapter` | No visual component: full-text search helpers. |

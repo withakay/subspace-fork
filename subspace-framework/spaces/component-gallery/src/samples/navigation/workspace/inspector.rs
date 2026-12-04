@@ -111,7 +111,41 @@ pub(in crate::samples) fn inspectors(
             "Title and body only",
             bounded(PLAIN_INSPECTOR_BOX, tokens, plain_inspector(cx)),
         ),
+        sample(
+            "Shared detail header, readable subtitle and refresh",
+            bounded((600., 180.), tokens, detail_inspector(false, cx)),
+        ),
+        sample(
+            "Busy detail refresh in a narrow inspector",
+            bounded(NARROW_INSPECTOR_BOX, tokens, detail_inspector(true, cx)),
+        ),
     ]
+}
+
+fn detail_inspector(busy: bool, cx: &App) -> Inspector {
+    use subspace_dashboard::list::ServiceLink;
+    use subspace_dashboard::panel::{PanelActions, PanelHeader};
+    let id = if busy {
+        "gallery-detail-busy"
+    } else {
+        "gallery-detail-ready"
+    };
+    Inspector::new(id, "Finding")
+        .detail_header(
+            PanelHeader {
+                kind: "Finding".into(),
+                id: "ffdd8faa-a720-4101-a20f-63d7ebbb86a3".into(),
+                label: Some("rule-42".into()),
+                link: Some(ServiceLink::new(
+                    "Example service",
+                    "https://example.com/item",
+                )),
+                ..Default::default()
+            },
+            PanelActions::new(|_, _| {}, Some(std::rc::Rc::new(|_, _, _| {})))
+                .refresh(busy, |_, _| {}),
+        )
+        .child(properties(cx))
 }
 
 fn issue_inspector(cx: &App) -> Inspector {

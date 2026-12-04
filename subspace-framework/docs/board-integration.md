@@ -1,5 +1,13 @@
 # What the Framework gives a board
 
+For background reads, `refresh::Refreshing<T>` retains valid content and
+`refresh::set_if_changed` avoids replacing equal models. The Space owns
+request identity, stale-response rejection and account/scope resets.
+`ListState::set_groups` and `set_status` report whether a value changed.
+`ListDashboard::refresh_detail` defaults to reloading the Space. An inspector
+can use `list::detail_actions` and `Inspector::detail_header` for the same
+navigation and refresh controls as the shared detail panel.
+
 A board, now called a **Space** (the terms are interchangeable and Space is
 preferred; see the [glossary](glossary.md)), is one crate under
 `spaces/<id>/` that implements `Dashboard` for one GPUI view. The Framework does the rest: it puts the board in the switcher,

@@ -81,6 +81,9 @@ If you want to build a Space or know what the Framework offers one, read
 
 ## Change records
 
+- [Quiet refresh and shared detail header](changes/quiet-refresh-detail-header/README.md):
+  retained-data state, change-reporting lists and common detail controls.
+
 - [Collapsible detail lists](changes/collapsible-detail-lists/README.md):
   standalone detail-list disclosure without a PR-inspector dependency.
 

@@ -1,4 +1,7 @@
-//! Shared preferences and timing for automatic board reads, not manual refresh.
+//! Automatic read scheduling and retained content for quiet refreshes.
+
+mod content;
+pub use content::{Landed, Refreshing, set_if_changed};
 
 use std::time::Duration;
 

@@ -61,6 +61,7 @@ pub struct IconButton {
     icon: Option<Icon>,
     label: Option<SharedString>,
     loading: bool,
+    spins_glyph: bool,
     disabled: bool,
     focus_on_click: bool,
     role: ButtonRole,
@@ -97,6 +98,7 @@ impl IconButton {
             icon: None,
             label: None,
             loading: false,
+            spins_glyph: false,
             disabled: false,
             focus_on_click: false,
             role: ButtonRole::default(),
@@ -124,6 +126,12 @@ impl IconButton {
 
     pub fn loading(mut self, loading: bool) -> Self {
         self.loading = loading;
+        self
+    }
+
+    /// Turns the button's own glyph while loading instead of replacing it.
+    pub fn spins_glyph(mut self) -> Self {
+        self.spins_glyph = true;
         self
     }
 
@@ -249,6 +257,7 @@ impl IconButton {
                 icon: self.icon,
                 label: self.label,
                 loading: self.loading,
+                spins_glyph: self.spins_glyph,
                 children: self.children,
                 hover_glyph,
                 glyph,

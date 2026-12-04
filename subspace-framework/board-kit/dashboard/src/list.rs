@@ -272,10 +272,13 @@ impl ListState {
         &self.groups
     }
 
-    /// Replace the groups. The selection stays when its key is still shown.
+    /// Replace changed groups. Equal data stays allocated and returns false.
+    /// The selection stays when its key is still shown.
     // qual:api
-    pub fn set_groups(&mut self, groups: Vec<Group>) {
-        self.groups = groups;
+    pub fn set_groups(&mut self, groups: Vec<Group>) -> bool {
+        if !crate::refresh::set_if_changed(&mut self.groups, groups) {
+            return false;
+        }
         if self
             .selected
             .as_ref()
@@ -284,6 +287,7 @@ impl ListState {
             self.selected = None;
             self.detail_open = false;
         }
+        true
     }
 
     // qual:allow(dry, boilerplate) reason: "The shared renderer borrows load status through this public reader; the behavioral state remains private and cannot be replaced directly by callers."
@@ -291,9 +295,9 @@ impl ListState {
         &self.status
     }
 
-    // qual:allow(dry, boilerplate) reason: "This setter is the public write boundary for private load state; exposing the field would make its representation part of the API."
-    pub fn set_status(&mut self, status: LoadStatus) {
-        self.status = status;
+    /// Reports whether load status changed.
+    pub fn set_status(&mut self, status: LoadStatus) -> bool {
+        crate::refresh::set_if_changed(&mut self.status, status)
     }
 
     #[cfg(test)]
@@ -398,6 +402,13 @@ impl ListState {
     /// The panel's previous and next: move to the next visible row, skipping
     /// group headers, and keep the panel open. Returns the new row's key.
     pub fn step_row(&mut self, step: isize) -> Option<SharedString> {
+        let key = self.step_item(step)?;
+        self.detail_open = true;
+        Some(key)
+    }
+
+    /// Inspector navigation without opening the list's detail panel.
+    pub fn step_item(&mut self, step: isize) -> Option<SharedString> {
         let rows: Vec<SharedString> = self
             .visible_keys()
             .into_iter()
@@ -412,7 +423,6 @@ impl ListState {
             .min(rows.len().saturating_sub(1));
         let key = rows.get(next)?.clone();
         self.selected = Some(key.clone());
-        self.detail_open = true;
         self.scroll_to_selected();
         Some(key)
     }
@@ -584,6 +594,12 @@ pub trait ListDashboard: Dashboard {
     /// a search result). Changes made through [`update`] call this.
     fn on_selection_changed(&mut self, _selected: Option<SharedString>, _cx: &mut Context<Self>) {}
 
+    /// Re-read the detail in place. The default reloads the Space.
+    /// Include detail reads in [`Dashboard::busy`] for the refresh indicator.
+    fn refresh_detail(&mut self, _key: &SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        self.reload(window, cx);
+    }
+
     /// Row `key`'s details opened, or the open panel moved to row `key`:
     /// the place to start loading what the panel shows.
     fn on_open(&mut self, _key: SharedString, _cx: &mut Context<Self>) {}
@@ -738,7 +754,7 @@ mod menu;
 mod view;
 
 pub(crate) use menu::line_menu;
-pub use view::{header, render, render_body, render_under};
+pub use view::{detail_actions, header, render, render_body, render_under};
 
 #[cfg(test)]
 #[path = "list/header_tests.rs"]
@@ -820,6 +836,32 @@ mod tests {
                 rows: vec![row("c")],
             },
         ])
+    }
+
+    #[test]
+    fn unchanged_groups_preserve_selection_and_scroll_without_replacing_data() {
+        let mut list = state();
+        list.select("b".into());
+        list.take_scroll_request();
+        let allocation = list.groups().as_ptr();
+        assert!(!list.set_groups(list.groups().to_vec()));
+        assert_eq!(list.groups().as_ptr(), allocation);
+        assert_eq!(list.selected().map(|key| key.as_ref()), Some("b"));
+        assert_eq!(list.take_scroll_request(), None);
+        assert!(!list.set_status(super::LoadStatus::Ready));
+        assert!(list.set_status(super::LoadStatus::Loading));
+        assert!(list.set_groups(Vec::new()));
+        assert_eq!(list.selected(), None);
+    }
+
+    #[test]
+    fn inspector_navigation_skips_headers_without_opening_the_list_panel() {
+        let mut list = state();
+        list.select("b".into());
+        assert_eq!(list.step_item(1).as_deref(), Some("c"));
+        assert!(list.open_row().is_none());
+        assert_eq!(list.step_item(1).as_deref(), Some("c"));
+        assert_eq!(list.step_item(-5).as_deref(), Some("a"));
     }
 
     fn keys(state: &ListState) -> Vec<String> {

@@ -147,6 +147,29 @@ fn close_callback<D: ListDashboard>(
     }
 }
 
+/// Inspector controls that step through visible rows without opening the
+/// list panel, refresh the selected item, and run the owner's close action.
+// qual:api - Spaces opt into shared inspector actions independently.
+pub fn detail_actions<D: ListDashboard>(
+    board: &D,
+    key: SharedString,
+    on_close: impl Fn(&mut Window, &mut App) + 'static,
+    cx: &mut Context<D>,
+) -> PanelActions {
+    let entity = cx.entity().downgrade();
+    let stepper = entity.clone();
+    let step: panel::StepCallback = Rc::new(move |step, _, cx| {
+        _ = stepper.update(cx, |this: &mut D, cx| {
+            update(this, cx, |list| {
+                list.step_item(step);
+            });
+        });
+    });
+    PanelActions::new(on_close, Some(step)).refresh(board.busy(cx), move |window, cx| {
+        _ = entity.update(cx, |this: &mut D, cx| this.refresh_detail(&key, window, cx));
+    })
+}
+
 pub(crate) fn detail_panel<D: ListDashboard>(
     board: &D,
     row: &Row,
@@ -186,11 +209,11 @@ pub(crate) fn detail_panel<D: ListDashboard>(
         label: board.panel_header_label(&row.key),
         link: detail.link,
     };
-    Some(panel::frame(
-        header,
-        body,
-        PanelActions::new(close, Some(step)),
-        window,
-        cx,
-    ))
+    let entity = cx.entity().downgrade();
+    let key = row.key.clone();
+    let actions =
+        PanelActions::new(close, Some(step)).refresh(board.busy(cx), move |window, cx| {
+            _ = entity.update(cx, |this: &mut D, cx| this.refresh_detail(&key, window, cx));
+        });
+    Some(panel::frame(header, body, actions, window, cx))
 }

@@ -11,6 +11,8 @@ use gpui_kit::{
 };
 use std::{cell::Cell, rc::Rc};
 
+mod detail;
+
 struct Fixture {
     closed: Rc<Cell<usize>>,
     steps: Rc<Cell<isize>>,

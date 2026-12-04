@@ -148,7 +148,21 @@ controls, including the gap after **Add a Space**.
    action with Accept for an eligible selection. In a dialog or a footer,
    `Intent::Primary` marks the action that completes a decision, such as Save.
 10. **Shared components and tokens only.** No literal colours or sizes, no
-    one-off styled controls. Read sizes from `Tokens::current(cx)`.
+     one-off styled controls. Read sizes from `Tokens::current(cx)`.
+11. **Refresh without replacing usable content.** Show cached data for the
+    current account and scope immediately. Keep content mounted during
+    background reads and transient errors. Equal responses do not replace
+    models. Preserve selection, scroll, focus and unsaved edits. Clear data
+    when account, scope or access changes and reject stale responses.
+    `refresh::Refreshing` and `set_if_changed` support that policy; the Space
+    owns request identity. Show a placeholder only without usable data.
+12. **One detail header.** Detail frames and inspectors share
+    `panel::header_strip` through `Inspector::detail_header`: kind, a readable
+    subtitle, previous, next, Refresh, Open, Add to chat, extra actions and
+    Close. Opaque keys remain available to copy, not as subtitles.
+    Actions overflow in a narrow panel. Refresh turns its own glyph while
+    busy. Do not add a busy underline or a second loading spinner to the
+    status bar. A product's existing toolbar activity mark stays.
 
 ### Inspector tabs
 

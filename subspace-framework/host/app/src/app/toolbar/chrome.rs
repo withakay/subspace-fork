@@ -32,7 +32,7 @@ pub(super) fn reload_chrome(busy: bool, cx: &mut Context<SubspaceApp>) -> AnyEle
         .disabled(busy)
         .on_click(cx.listener(|app, _, window, cx| app.reload(&Reload, window, cx)));
     let label = control.shows_label(cx).then(|| control.label().into());
-    let button = sized_button(button, IconName::RotateCw, label, show_spinner);
+    let button = sized_button(button, IconName::RotateCw, label, show_spinner).spins_glyph();
     with_label_menu(button, control, cx).into_any_element()
 }
 
