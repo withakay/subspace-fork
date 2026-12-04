@@ -19,6 +19,7 @@ use crate::CopilotAgents;
 use crate::shell::tests::{board, settle, start};
 
 mod interaction_tests;
+mod repository_tests;
 
 pub(super) const KIND: &str = "test-queue-kind";
 
@@ -79,6 +80,11 @@ pub(super) fn mount<'a>(
         space.store = Some(Arc::new(store));
         space.load_queue(cx);
         space
+    });
+    cx.update(|window, cx| {
+        window.replace_root(cx, |window, cx| {
+            gpui_kit::base::Root::new(space.clone(), window, cx)
+        });
     });
     settle(cx);
     (space, cx)

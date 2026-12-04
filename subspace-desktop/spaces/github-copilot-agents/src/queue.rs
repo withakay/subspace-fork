@@ -88,11 +88,22 @@ impl Queue {
 
     /// The selected items, in queue order.
     pub(crate) fn selection(&self) -> Vec<QueuedPrompt> {
+        self.selected_items(None)
+    }
+
+    fn selected_items(&self, repo: Option<&str>) -> Vec<QueuedPrompt> {
         self.items
             .iter()
-            .filter(|item| self.selected.contains(&item.id))
+            .filter(|item| {
+                self.selected.contains(&item.id)
+                    && repo.is_none_or(|repo| item.repo.eq_ignore_ascii_case(repo))
+            })
             .cloned()
             .collect()
+    }
+
+    pub(crate) fn repository_combined(&self, repo: &str) -> Result<Combined, CombineError> {
+        combine(&self.selected_items(Some(repo)), MAX_PROMPT_UTF16)
     }
 
     /// The selection as one prompt, or why it cannot be one.

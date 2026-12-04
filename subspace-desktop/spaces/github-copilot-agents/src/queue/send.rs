@@ -3,12 +3,12 @@
 
 use gpui_kit::{AppContext as _, Context, Window};
 use subspace_framework::client_github::copilot_agents::{
-    StartTask, Task, TaskScope, validate_start,
+    MAX_PROMPT_UTF16, StartTask, Task, TaskScope, validate_start,
 };
 use subspace_framework::core::copilot_agent_tasks::{
     SubjectTaskRef, Submission, TaskRef, TaskStore, valid_subject,
 };
-use subspace_framework::core::copilot_task_queue::{QueueClaim, QueuedPrompt, TaskQueue};
+use subspace_framework::core::copilot_task_queue::{QueueClaim, QueuedPrompt, TaskQueue, combine};
 use subspace_framework::dashboard::{DashboardEvent, Toast, services};
 
 use super::{Confirm, Sender};
@@ -19,7 +19,29 @@ use crate::model::cloud_key;
 impl CopilotAgents {
     /// Opens the confirmation with the selection's combined prompt.
     pub(crate) fn open_send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Ok(combined) = self.queue.combined() else {
+        self.confirm_send(self.queue.selection(), window, cx);
+    }
+
+    /// Freezes this repository's checked prompts without changing the wider selection.
+    pub(crate) fn open_repository_send(
+        &mut self,
+        repo: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.confirm_send(self.queue.selected_items(Some(repo)), window, cx);
+    }
+
+    fn confirm_send(
+        &mut self,
+        items: Vec<QueuedPrompt>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.queue.confirm.is_some() {
+            return;
+        }
+        let Ok(combined) = combine(&items, MAX_PROMPT_UTF16) else {
             return;
         };
         let previous_focus = window.focused(cx);
@@ -27,7 +49,7 @@ impl CopilotAgents {
         window.focus(&focus, cx);
         self.queue.confirm = Some(Confirm {
             combined,
-            items: self.queue.selection(),
+            items,
             allow: true,
             sending: false,
             error: None,
@@ -135,7 +157,9 @@ impl CopilotAgents {
             return;
         };
         let count = confirm.items.len();
-        self.queue.selected.clear();
+        for item in &confirm.items {
+            self.queue.selected.remove(&item.id);
+        }
         self.load_queue(cx);
         cx.emit(DashboardEvent::Toast(Toast::info(format!(
             "Copilot task started for {} queued prompt{}",

@@ -2,6 +2,7 @@
 //! a real task.
 
 mod rejections;
+mod repository_tests;
 
 use std::sync::Arc;
 use std::{fs, path::Path};

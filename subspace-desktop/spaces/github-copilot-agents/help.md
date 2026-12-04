@@ -353,7 +353,10 @@ repository: queuing it again replaces its prompt.
 2. Select prompts with their checkboxes, or with **Select all** on a
    repository's header. The inspector shows how many you selected, the
    repository and the size of the combined prompt.
-3. Choose **Send as one task…**. The confirmation shows the complete prompt
+3. Choose **Send as one task…** at the trailing end of a repository's header.
+   This uses only the checked prompts in that repository and works with the
+   inspector closed. The inspector and toolbar actions use the whole selection.
+   The confirmation shows the complete prompt
    as plain text, including any markup. Turn **Allow code changes and open a
    pull request** off if Copilot must not open a pull request.
 4. Choose **Start Copilot task**.
@@ -362,7 +365,11 @@ One selected prompt is sent unchanged. Several selected prompts are combined
 with a shared goal and done condition and one section per prompt.
 
 One task works in one repository. If the selection spans two repositories,
-the inspector says so and **Send as one task…** is not available. The
+the inspector says so and its **Send as one task…** is disabled. Each header
+can still open a confirmation for its own repository. Header actions stay
+visible but disabled with no checked prompts, an invalid combined prompt, an
+open confirmation or a task starting. Hover over an oversized header action
+to read the combined size, limit and instruction to select fewer prompts. The
 combined prompt for several selections has a short shared goal and done
 condition, then one section per prompt. A section that an earlier prompt holds
 word for word, such as an identical evidence pack, appears once, and the later
@@ -376,7 +383,7 @@ it, the prompts stay in the queue and you can confirm a fresh selection. When
 the result is unknown, Subspace holds the prompts out of the sendable queue.
 Check **Cloud tasks** for the outcome; Subspace will not send the held prompts
 again. **Remove** takes eligible selected prompts out of the queue without
-sending them.
+sending them. Prompts in other repositories stay queued and checked.
 
 If a confirmed task's local links could not be saved, reopen **Queue** to
 recover the links and clear the held prompts. This makes no GitHub request.

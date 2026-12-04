@@ -2,6 +2,8 @@
 //! repository in the pane, the selection in the inspector, and the
 //! confirmation that shows the combined prompt before it is sent.
 
+mod repository;
+
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::{Disableable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -44,6 +46,10 @@ pub(crate) fn item_id(id: &str) -> SharedString {
 /// A repository's Select all checkbox id.
 pub(crate) fn repo_id(repo: &str) -> SharedString {
     format!("github-copilot-agents-queue-repo:{}", repo.to_lowercase()).into()
+}
+
+pub(crate) fn repository_send_id(repo: &str) -> SharedString {
+    format!("github-copilot-agents-queue-send:{}", repo.to_lowercase()).into()
 }
 
 // qual:allow(coupling, oi) reason: "One file per concern of the Copilot Agents dashboard; this one draws the queue."
@@ -100,7 +106,7 @@ impl CopilotAgents {
         let now = chrono::Utc::now();
         let mut page = page;
         for (repo, items) in groups(&self.queue.items) {
-            page = page.child(self.repo_header(&repo, &items, &tokens, cx));
+            page = page.child(repository::header(self, &repo, &items, &tokens, cx));
             for item in items {
                 page = page.child(self.item_row(item, now, &tokens, cx));
             }
@@ -127,46 +133,6 @@ impl CopilotAgents {
                 self.inspector_open,
                 self.queue_footer(self.queue.combined().is_ok(), cx),
             ))
-    }
-
-    /// A repository's header: its name with Select all, and its count.
-    fn repo_header(
-        &self,
-        repo: &str,
-        items: &[&QueuedPrompt],
-        tokens: &Tokens,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let chosen = items
-            .iter()
-            .filter(|item| self.queue.selected.contains(&item.id))
-            .count();
-        let name = repo.to_owned();
-        h_flex()
-            .w_full()
-            .gap_2()
-            .px(workspace::text_edge(tokens))
-            .h(tokens.row_height)
-            .bg(tokens.sidebar)
-            .border_b_1()
-            .border_color(tokens.line)
-            .child(
-                Checkbox::new(repo_id(repo))
-                    .label(repo.to_owned())
-                    .accessibility_label(format!("Select all in {repo}"))
-                    .checked(chosen == items.len())
-                    .indeterminate(chosen > 0 && chosen < items.len())
-                    .disabled(self.queue.sending())
-                    .on_click(cx.listener(move |this, checked: &bool, _, cx| {
-                        this.select_repository(&name, *checked, cx);
-                    })),
-            )
-            .child(
-                div()
-                    .text_color(tokens.muted)
-                    .child(items.len().to_string()),
-            )
-            .into_any_element()
     }
 
     /// One queued prompt: its checkbox and title, where it came from, when
