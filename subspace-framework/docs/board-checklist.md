@@ -25,6 +25,7 @@ Layout and UI
 - [ ] Follows the design guide (docs/design-guide.md); its screenshots match the shell anatomy image
 - [ ] List board hooks (`ListDashboard`), or the reason for a custom layout
 - [ ] Components follow the rules in docs/ui-components.md: GPUI Kit or shared components only; any new shared component has a Component gallery card
+- [ ] GPU overlays and hit tests use the accepted submission's bounded snapshot and viewport-valid frame input, or not applicable because no GPU projections
 - [ ] Toolbar, status, badge and busy; connection, account, counts and sync time are in `Dashboard::status`
 - [ ] Palette commands for every toolbar and menu action
 - [ ] Own keys bound in `view_keys(ID)`; `keys` and `help_foot` match the board

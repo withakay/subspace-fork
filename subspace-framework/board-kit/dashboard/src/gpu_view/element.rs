@@ -116,8 +116,13 @@ fn request_frame(
     let visible = window.content_mask().bounds.intersect(&bounds).size;
     let visibility = visibility(window.is_visible(), visible, size);
     let reduce_motion = cx.reduce_motion();
-    view.update(cx, |view, _| {
+    view.update(cx, |view, cx| {
+        let had_frame = view.presented_frame().is_some();
         view.before_paint(size, scale_factor, visibility, reduce_motion);
+        if had_frame != view.presented_frame().is_some() {
+            // Paint-phase notifications are coalesced with the draw in progress.
+            cx.defer_in(window, |_, _, cx| cx.notify());
+        }
     });
 }
 

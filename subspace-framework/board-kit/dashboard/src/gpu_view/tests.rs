@@ -4,7 +4,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
 
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 use gpui_kit::{
@@ -12,10 +11,11 @@ use gpui_kit::{
     Styled as _, TestAppContext, VisualTestContext, Window, WindowVisibility, div, px,
 };
 
-use super::worker::{Command, FrameDone, Link, Presented, WorkerEvent};
+use super::worker::{Command, Link, WorkerEvent};
 use super::{DeviceSize, GpuStatus, GpuView, GpuViewEvent};
 
 mod input;
+mod presentation;
 
 const VIEW_WIDTH: f32 = 200.;
 const VIEW_HEIGHT: f32 = 100.;
@@ -75,12 +75,7 @@ impl Fixture {
     }
 
     fn deliver(&self, image: Arc<RenderImage>, animating: bool, cx: &mut VisualTestContext) {
-        _ = self.events.unbounded_send(WorkerEvent::Frame(FrameDone {
-            presented: Presented::Image(image),
-            animating,
-            elapsed: Duration::from_millis(1),
-        }));
-        settle(cx);
+        presentation::deliver(self, image, animating, cx);
     }
 }
 

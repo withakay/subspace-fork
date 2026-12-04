@@ -1,7 +1,6 @@
 //! The render thread of one `GpuView`: it owns the renderer and the targets,
 //! renders the frames the view asks for and sends them back.
 
-use std::any::Any;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::time::{Duration, Instant};
@@ -9,12 +8,17 @@ use std::time::{Duration, Instant};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use gpui_kit::RenderImage;
 
+use super::presentation::{FrameId, PresentedFrame};
 use super::readback::{Offscreen, Readback};
 use super::{DeviceSize, FrameInput, FrameOutcome, GpuContext, GpuRenderer, GpuStatus};
 
+mod scene;
+use scene::AnyRenderer;
+pub(crate) use scene::Scene;
+
 /// What the view sends its render thread.
 pub(crate) enum Command {
-    Scene(Box<dyn Any + Send>),
+    Scene(Scene),
     Render(FrameRequest),
     /// GPUI painted this surface buffer.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -39,6 +43,7 @@ pub(crate) struct FrameDone {
     pub(crate) presented: Presented,
     pub(crate) animating: bool,
     pub(crate) elapsed: Duration,
+    pub(crate) frame: PresentedFrame,
 }
 
 /// A finished frame.
@@ -55,7 +60,7 @@ pub(crate) enum Link {
     /// and a thread of its own would wake it from outside.
     Off,
     /// Tests: the commands, kept.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     Probe(std::rc::Rc<std::cell::RefCell<Vec<Command>>>),
 }
 
@@ -65,44 +70,9 @@ impl Link {
             // A stopped thread has already reported why.
             Self::Thread(sender) => _ = sender.send(command),
             Self::Off => {}
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             Self::Probe(commands) => commands.borrow_mut().push(command),
         }
-    }
-}
-
-/// A renderer behind a trait object: scenes arrive as `Any`.
-trait AnyRenderer: Send {
-    fn resize(&mut self, gpu: &GpuContext, size: DeviceSize);
-    fn update(&mut self, scene: Box<dyn Any + Send>) -> bool;
-    fn render(
-        &mut self,
-        gpu: &GpuContext,
-        input: &FrameInput,
-        target: &wgpu::TextureView,
-    ) -> FrameOutcome;
-}
-
-impl<R: GpuRenderer> AnyRenderer for R {
-    fn resize(&mut self, gpu: &GpuContext, size: DeviceSize) {
-        GpuRenderer::resize(self, gpu, size);
-    }
-
-    // qual:allow(coupling, deh) reason: "Scenes cross to the render thread as Any; this checked downcast is the one place a scene becomes the renderer's own type."
-    fn update(&mut self, scene: Box<dyn Any + Send>) -> bool {
-        scene
-            .downcast::<R::Scene>()
-            .map(|scene| GpuRenderer::update(self, *scene))
-            .is_ok()
-    }
-
-    fn render(
-        &mut self,
-        gpu: &GpuContext,
-        input: &FrameInput,
-        target: &wgpu::TextureView,
-    ) -> FrameOutcome {
-        GpuRenderer::render(self, gpu, input, target)
     }
 }
 
@@ -211,6 +181,7 @@ fn present(output: &mut Output, gpu: &GpuContext, target: &Offscreen) -> Result<
 struct Worker {
     gpu: GpuContext,
     renderer: Box<dyn AnyRenderer>,
+    scene_id: Option<FrameId>,
     output: Output,
     offscreen: Option<Offscreen>,
     /// A request waiting for a free surface buffer.
@@ -226,6 +197,7 @@ impl Worker {
         Self {
             gpu,
             renderer,
+            scene_id: None,
             output,
             offscreen: None,
             pending: None,
@@ -249,7 +221,7 @@ impl Worker {
         for command in batch {
             match command {
                 Command::Scene(scene) => {
-                    if !self.renderer.update(scene) {
+                    if !scene.apply(self.renderer.as_mut(), &mut self.scene_id) {
                         subspace_core::log::Logger::new(super::LOG_TARGET)
                             .warn("a scene of the wrong type was dropped");
                     }
@@ -306,6 +278,7 @@ impl Worker {
             presented,
             animating: outcome == FrameOutcome::Animating,
             elapsed: began.elapsed(),
+            frame: PresentedFrame::new(input, self.scene_id.clone()),
         }))
     }
 
@@ -379,8 +352,8 @@ mod backpressure_tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use super::super::{DeviceSize, FrameInput, FrameOutcome, GpuContext, GpuRenderer};
-    use super::{Command, FrameRequest, Output, Worker, WorkerEvent};
+    use super::super::{DeviceSize, FrameId, FrameInput, FrameOutcome, GpuContext, GpuRenderer};
+    use super::{Command, FrameRequest, Output, Scene, Worker, WorkerEvent};
 
     /// Counts the frames the renderer draws.
     // qual:test_helper - the backpressure regression reads the count.
@@ -412,19 +385,25 @@ mod backpressure_tests {
         }
     }
 
-    #[test]
-    fn backpressure_does_not_render_the_same_frame_twice() {
-        let gpu = match super::super::device::shared() {
-            Ok(gpu) => gpu,
+    fn gpu() -> Option<GpuContext> {
+        match super::super::device::shared() {
+            Ok(gpu) => Some(gpu.context.clone()),
             Err(reason) => {
                 eprintln!("skipped: {reason}");
                 assert!(super::super::device::shared().is_err());
-                return;
+                None
             }
+        }
+    }
+
+    #[test]
+    fn backpressure_does_not_render_the_same_frame_twice() {
+        let Some(gpu) = gpu() else {
+            return;
         };
         let renders = Arc::new(AtomicUsize::new(0));
         let mut worker = Worker::new(
-            gpu.context.clone(),
+            gpu,
             Box::new(Counting {
                 renders: renders.clone(),
             }),
@@ -441,8 +420,17 @@ mod backpressure_tests {
             scale_factor: 1.,
             reduce_motion: false,
         };
+        let id = FrameId::default();
         assert!(
-            worker.apply(vec![Command::Render(request)]).is_none(),
+            worker
+                .apply(vec![
+                    Command::Scene(Scene {
+                        value: Box::new(()),
+                        id: id.clone(),
+                    }),
+                    Command::Render(request),
+                ])
+                .is_none(),
             "no frame while every slot is held"
         );
         assert_eq!(
@@ -451,10 +439,12 @@ mod backpressure_tests {
             "the renderer does not run without a buffer"
         );
         surfaces[0].decrement_use_count();
-        assert!(matches!(
-            worker.apply(Vec::new()),
-            Some(WorkerEvent::Frame(_))
-        ));
+        let Some(WorkerEvent::Frame(done)) = worker.apply(Vec::new()) else {
+            panic!("the released surface accepts the pending frame");
+        };
+        assert_eq!(done.frame.id(), Some(&id));
+        assert_eq!(done.frame.input().size, request.size);
+        assert_eq!(done.frame.input().index, 0);
         assert_eq!(
             renders.load(Ordering::SeqCst),
             1,
@@ -463,5 +453,39 @@ mod backpressure_tests {
         for surface in &surfaces[1..] {
             surface.decrement_use_count();
         }
+    }
+
+    #[test]
+    fn readback_publications_keep_the_last_correctly_typed_scene_id() {
+        let Some(gpu) = gpu() else {
+            return;
+        };
+        let mut worker = Worker::new(gpu.clone(), Box::new(Counting::new(&gpu)));
+        worker.output = Output::Readback(super::Readback::new());
+        let id = FrameId::default();
+        let request = FrameRequest {
+            size: DeviceSize::new(3, 5),
+            scale_factor: 1.5,
+            reduce_motion: true,
+        };
+        let Some(WorkerEvent::Frame(done)) = worker.apply(vec![
+            Command::Scene(Scene {
+                value: Box::new(()),
+                id: id.clone(),
+            }),
+            Command::Scene(Scene {
+                value: Box::new(1_u32),
+                id: FrameId::default(),
+            }),
+            Command::Render(request),
+        ]) else {
+            panic!("the readback publishes a frame");
+        };
+        assert!(matches!(done.presented, super::Presented::Image(_)));
+        assert_eq!(done.frame.id(), Some(&id));
+        assert_eq!(done.frame.input().size, request.size);
+        assert_eq!(done.frame.input().scale_factor, request.scale_factor);
+        assert!(done.frame.input().reduce_motion);
+        assert_eq!(done.frame.input().index, 0);
     }
 }

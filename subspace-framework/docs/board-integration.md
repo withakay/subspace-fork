@@ -182,6 +182,46 @@ stale.
 Every UI change follows the [Design and Coding Guides](../AGENTS.md#canonical-design-and-coding-guides)
 and uses shared controls from the [UI component catalogue](ui-components.md).
 
+### GPU submission identity for overlays
+
+With `gpu-view`, `GpuView::submit_scene(scene, cx)` returns an opaque
+`FrameId`. Keep immutable camera, anchor and object snapshots in the owning
+Space, keyed by that ID. Clones preserve identity; a default ID creates a
+new identity. Owner data does not cross the worker boundary.
+
+Observe the view and read `presented_frame()`. Its `id()` identifies the
+scene actually drawn, after the worker accepts its type and publishes a
+frame. Its `input()` gives the actual target size, scale and frame counter.
+The submission return value is not a publication acknowledgement.
+`set_scene(scene, cx)` keeps its existing signature and discards the ID.
+
+Bound retained snapshots, but keep the currently accepted snapshot separate
+from queued ones. `accepted_frame()` retains its ID across viewport changes;
+`presented_frame()` returns no coordinates while size or scale is incompatible,
+even if an old request arrives later. Both readers are absent before the first
+publication and after renderer failure. Never substitute a newer snapshot for
+a missing or evicted ID.
+
+Image and surface frames are accepted when the view adopts them. Observers
+are notified on replacement and viewport invalidation. Older and duplicate
+frame counters are rejected. Acceptance is not an OS scanout timestamp or
+a physical display synchronisation guarantee. The existing IOSurface and
+image output paths are unchanged.
+
+#### Headless publication tests
+
+The facade's `test-support` feature exposes
+`gpu_view::test_support::{GpuViewProbe, GpuViewTestSupport, GpuViewProbeControl}`.
+Call `attach_test_probe(cx)` on a threadless `GpuView` in a GPUI test. It
+returns `None` outside a test context or if a renderer or probe is attached.
+
+`submitted_ids()` records submissions. `requested_input(index)` uses the
+newest real viewport request. Call `publish(id, input)` and run the test
+scheduler to send a synthetic image through the normal event and acceptance
+path. Tests can delay publications, repeat counters, change viewport inputs
+or call `fail(reason)`. The probe does not auto-accept scenes, validate scene
+types or generate projections. Transport success alone is not acceptance.
+
 ### Workspace layout
 
 Every Space uses the same layout, built from `subspace_dashboard::workspace`.

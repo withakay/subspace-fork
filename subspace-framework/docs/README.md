@@ -81,6 +81,9 @@ If you want to build a Space or know what the Framework offers one, read
 
 ## Change records
 
+- [Accepted GPU frame identities](changes/gpu-accepted-frame-ids/README.md):
+  scene submission IDs, accepted render inputs and headless publication tests
+  on the existing surface and image paths.
 - [Linked screenshots and wider docks](changes/linked-screenshots-and-docks/README.md)
   covers service-rendered screenshot links and the workspace dock width limits.
 - [Reveal focused controls](changes/reveal-focus/README.md): shared keyboard

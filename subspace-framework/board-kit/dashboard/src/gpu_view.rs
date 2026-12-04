@@ -34,10 +34,13 @@
 
 mod device;
 mod element;
+mod presentation;
 mod readback;
 mod schedule;
 #[cfg(target_os = "macos")]
 mod surface;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 mod worker;
 
 #[cfg(test)]
@@ -45,7 +48,6 @@ mod gpu_tests;
 #[cfg(test)]
 mod tests;
 
-use std::any::Any;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -63,6 +65,7 @@ use gpui_kit::{
 
 use crate::Tokens;
 use element::Canvas;
+pub use presentation::{FrameId, PresentedFrame};
 use readback::ImageSlot;
 use schedule::{Schedule, Visibility};
 use worker::{Command, FrameRequest, Link, Presented, WorkerEvent};
@@ -190,7 +193,7 @@ pub enum GpuStatus {
 pub struct FrameStats {
     /// Frames requested from the render thread.
     pub requested: u64,
-    /// Frames that arrived.
+    /// Frames accepted by the view.
     pub rendered: u64,
     /// Render thread time of the last frame, GPU wait included.
     pub last_frame: Duration,
@@ -258,8 +261,10 @@ pub struct GpuView {
     schedule: Schedule,
     status: GpuStatus,
     shown: Shown,
+    presented_frame: Option<PresentedFrame>,
     /// The size and scale of the last request: a new one invalidates.
     requested: Option<(DeviceSize, u32)>,
+    viewport: Option<(DeviceSize, u32)>,
     pointer: Pointer,
     hit_test: Option<Rc<HitTest>>,
     capture_scroll: bool,
@@ -301,14 +306,7 @@ impl GpuView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let task = cx.spawn(async move |this, cx| {
-            let mut events = events;
-            while let Some(event) = events.next().await {
-                if this.update(cx, |view, cx| view.handle(event, cx)).is_err() {
-                    break;
-                }
-            }
-        });
+        let task = Self::listen(events, cx);
         let visibility = cx.observe_window_visibility(window, |view, _, window, cx| {
             if window.is_visible() && view.schedule.is_animating() {
                 cx.notify();
@@ -329,7 +327,9 @@ impl GpuView {
             schedule: Schedule::default(),
             status: GpuStatus::Starting,
             shown: Shown::None,
+            presented_frame: None,
             requested: None,
+            viewport: None,
             pointer: Pointer::default(),
             hit_test: None,
             capture_scroll: false,
@@ -341,12 +341,64 @@ impl GpuView {
         }
     }
 
+    fn listen(events: UnboundedReceiver<WorkerEvent>, cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            let mut events = events;
+            while let Some(event) = events.next().await {
+                if this.update(cx, |view, cx| view.handle(event, cx)).is_err() {
+                    break;
+                }
+            }
+        })
+    }
+
     /// Sends the renderer a new scene and asks for a frame. A scene of
     /// another type than the renderer's `Scene` is dropped with a warning.
     pub fn set_scene<S: Send + 'static>(&mut self, scene: S, cx: &mut Context<Self>) {
-        self.link
-            .send(Command::Scene(Box::new(scene) as Box<dyn Any + Send>));
+        self.submit_scene(scene, cx);
+    }
+
+    /// Submits a scene and returns its opaque identity for owner-held snapshots.
+    /// This is not an acknowledgement of publication. The ID appears in frame
+    /// metadata only after the renderer accepts the scene type and publishes.
+    pub fn submit_scene<S: Send + 'static>(&mut self, scene: S, cx: &mut Context<Self>) -> FrameId {
+        let id = FrameId::default();
+        self.link.send(Command::Scene(worker::Scene {
+            value: Box::new(scene),
+            id: id.clone(),
+        }));
         self.request_frame(cx);
+        id
+    }
+
+    /// The newest accepted frame with viewport-compatible coordinates.
+    /// Observe this entity for changes. Acceptance means adoption by the view,
+    /// not physical display or an OS scanout timestamp.
+    pub fn presented_frame(&self) -> Option<&PresentedFrame> {
+        self.accepted_frame().filter(|frame| {
+            self.viewport
+                .is_none_or(|(size, scale)| frame.matches_request(size, scale, self.is_surface()))
+        })
+    }
+
+    fn is_surface(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            matches!(self.shown, Shown::Surface(_))
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            false
+        }
+    }
+
+    /// The accepted publication even while its viewport is incompatible.
+    /// Retain its owner-held snapshot across resize, but use `presented_frame`
+    /// for coordinates. Renderer failure hides both readers.
+    pub fn accepted_frame(&self) -> Option<&PresentedFrame> {
+        self.presented_frame
+            .as_ref()
+            .filter(|_| !matches!(self.status, GpuStatus::Unavailable(_)))
     }
 
     /// Asks for a frame at the next paint.
@@ -420,6 +472,14 @@ impl GpuView {
     }
 
     fn show(&mut self, frame: worker::FrameDone, cx: &mut Context<Self>) {
+        if matches!(self.status, GpuStatus::Unavailable(_))
+            || self
+                .presented_frame
+                .as_ref()
+                .is_some_and(|accepted| frame.frame.input().index <= accepted.input().index)
+        {
+            return;
+        }
         self.schedule.finished(frame.animating);
         self.stats.rendered += 1;
         self.stats.last_frame = frame.elapsed;
@@ -435,6 +495,7 @@ impl GpuView {
                 _ => self.shown = Shown::Image(ImageSlot::new(image)),
             },
         }
+        self.presented_frame = Some(frame.frame);
         cx.notify();
     }
 
@@ -447,6 +508,7 @@ impl GpuView {
         reduce_motion: bool,
     ) {
         let key = (size, scale_factor.to_bits());
+        self.viewport = Some(key);
         if self.requested.is_some_and(|requested| requested != key) {
             self.schedule.invalidate();
         }
