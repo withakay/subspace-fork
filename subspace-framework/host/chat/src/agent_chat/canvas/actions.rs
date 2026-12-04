@@ -40,14 +40,16 @@ impl CanvasAction {
             Self::Next => chat.tab_mut().canvases.step(1),
             Self::Zoom => chat.toggle_canvas_gallery(window, cx),
             Self::Close(id) => {
-                chat.tab_mut().canvases.close(id);
-                chat.send(
-                    Command::Chat {
-                        chat: chat.tab().id,
-                        command: ChatCommand::CloseCanvas(id.clone()),
-                    },
-                    cx,
-                );
+                chat.tab_mut().canvases.close_current();
+                if !chat.tab().canvases.items.iter().any(|item| &item.id == id) {
+                    chat.send(
+                        Command::Chat {
+                            chat: chat.tab().id,
+                            command: ChatCommand::CloseCanvas(id.clone()),
+                        },
+                        cx,
+                    );
+                }
                 chat.input.update(cx, |input, cx| input.focus(window, cx));
             }
             Self::Hide => {

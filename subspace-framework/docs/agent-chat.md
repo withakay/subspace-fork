@@ -214,16 +214,24 @@ canvas has focus; they never take arrow keys from the input or other text
 fields. `Cmd/Ctrl+Alt+G` opens and closes the gallery from the chat without
 colliding with the boards' plain `g` keys or the chat tab keys.
 
-Every `open_canvas` call leaves a card in the transcript: the kind, the
-title and **Show in canvas**. The card of the canvas on show is highlighted.
-Close (**×**) removes a canvas from the list; its card reopens it through
-Copilot. Hide collapses the whole area and the chat header shows
-**Canvas (n)** to bring it back.
+The last `open_canvas` call for each canvas instance after a user message
+leaves a card in the transcript: the kind, the title and **Show in canvas**.
+Revisions before the next user message replace that version. A new user
+message, including steering, starts a separate version, so earlier cards
+keep their content. Assistant turns alone do not start a version.
+The card of the version on show is highlighted. **Show in canvas** opens
+that version locally without changing Copilot's current canvas input.
+Close (**×**) removes only the selected version; its card can show it again.
+Hide collapses the whole area and the chat header shows **Canvas (n)** to
+bring it back.
 
 Canvas input lives in the SDK session, not in a Subspace cache. Resuming a
 chat recompiles the persisted inputs, so the open canvases and their cards
 come back after a restart; a canvas that no longer compiles shows a visible
-restore error. Canvas input that looks like a credential is rejected. The
+restore error. Versions are rebuilt from user-message positions in the
+journal, including older sessions without stored version fields. A stream
+recovery replaces the live canvas history with the same journal state.
+Canvas input that looks like a credential is rejected. The
 canvases declare no custom actions, so Copilot can only open and close them,
 and they are not offered by `subspace mcp`. The Copilot SDK is pinned to
 `1.0.34`; when the service rejects canvas negotiation the chat starts again

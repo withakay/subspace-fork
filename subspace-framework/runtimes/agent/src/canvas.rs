@@ -16,6 +16,13 @@ pub const MAX_CANVASES: usize = 16;
 pub const MAX_CANVAS_HISTORY: usize = 64;
 pub const MAX_INPUT_BYTES: usize = 256 * 1024;
 
+/// Advance after each persisted user message.
+pub fn advance_turn(turn: &mut u64, event_type: &str) {
+    if event_type == "user.message" {
+        *turn = turn.saturating_add(1);
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CanvasKind {
     Chart,
@@ -48,6 +55,7 @@ pub enum CanvasContent {
 #[derive(Clone, Debug)]
 pub struct Canvas {
     pub id: String,
+    pub turn: u64,
     pub kind: CanvasKind,
     pub title: String,
     pub caption: String,

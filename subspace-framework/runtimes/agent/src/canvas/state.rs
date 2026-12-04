@@ -23,7 +23,11 @@ impl CanvasList {
     }
 
     pub fn open(&mut self, canvas: Arc<Canvas>) -> Result<(), String> {
-        if let Some(index) = self.items.iter().position(|item| item.id == canvas.id) {
+        if let Some(index) = self
+            .items
+            .iter()
+            .position(|item| item.id == canvas.id && item.turn == canvas.turn)
+        {
             self.items[index] = canvas;
             self.selected = index;
         } else {
@@ -42,6 +46,16 @@ impl CanvasList {
         let Some(index) = self.items.iter().position(|item| item.id == id) else {
             return;
         };
+        self.close_at(index);
+    }
+
+    pub fn close_current(&mut self) {
+        if self.current().is_some() {
+            self.close_at(self.selected);
+        }
+    }
+
+    fn close_at(&mut self, index: usize) {
         self.items.remove(index);
         if index < self.selected {
             self.selected = self.selected.saturating_sub(1);
@@ -70,6 +84,7 @@ mod tests {
     fn item(id: usize) -> Arc<Canvas> {
         Arc::new(Canvas {
             id: id.to_string(),
+            turn: 0,
             kind: CanvasKind::Drawing,
             title: id.to_string(),
             caption: String::new(),
@@ -113,5 +128,33 @@ mod tests {
         list.close("0");
         list.open(item(MAX_CANVASES)).unwrap();
         assert_eq!(list.items.len(), MAX_CANVASES);
+    }
+
+    #[test]
+    fn versions_replace_within_a_turn_and_keep_other_turns() {
+        let mut list = CanvasList::default();
+        let first = item(1);
+        list.open(first.clone()).unwrap();
+        let mut revision = (*first).clone();
+        revision.source = "revised".into();
+        list.open(Arc::new(revision.clone())).unwrap();
+        assert_eq!(list.items.len(), 1);
+        assert_eq!(list.items[0].source, "revised");
+        revision.turn = 1;
+        revision.source = "next".into();
+        list.open(Arc::new(revision)).unwrap();
+        list.open(item(2)).unwrap();
+        assert_eq!(list.position(), "3 of 3");
+        list.step(-1);
+        assert_eq!(list.current().unwrap().source, "next");
+        list.close_current();
+        assert_eq!(list.items.len(), 2);
+        assert_eq!(list.items[0].source, "revised");
+        list.hidden = true;
+        list.open(first).unwrap();
+        assert!(!list.hidden);
+        list.gallery = true;
+        list.close_current();
+        assert!(list.gallery);
     }
 }

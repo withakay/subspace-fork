@@ -1,9 +1,11 @@
 //! Local chat runtimes. Service tools come from the boards the product selects,
 //! as a [`subspace_agent_tools::Catalog`]. No GPUI dependencies.
 pub mod canvas;
+mod event;
 pub mod failure;
 mod runtime;
 
+pub use event::ChatEvent;
 pub use failure::{FailureCategory, TurnFailure};
 pub use runtime::{AgentHandle, COPILOT_BUILT_IN, COPILOT_UNAVAILABLE, export_file_name};
 use std::path::PathBuf;
@@ -310,55 +312,6 @@ pub enum Command {
     /// Republishes the model list, which is the same for every chat.
     Refresh,
     Shutdown,
-}
-
-/// What happened in one open chat.
-#[derive(Clone, Debug)]
-pub enum ChatEvent {
-    CanvasOpened(std::sync::Arc<canvas::Canvas>),
-    CanvasRemembered(std::sync::Arc<canvas::Canvas>),
-    CanvasClosed(String),
-    Ready {
-        session_id: String,
-    },
-    History(Vec<TranscriptEntry>),
-    Entry(TranscriptEntry),
-    Delta {
-        kind: EntryKind,
-        text: String,
-    },
-    TurnDone,
-    /// The SDK accepted these exact draft images for delivery.
-    AttachmentsAccepted(Vec<u64>),
-    /// A notice for the chat, which ends no turn. A message refused while
-    /// the chat runs no turn is followed by [`ChatEvent::TurnDone`].
-    Error(String),
-    /// A Copilot turn failed, or the runtime stopped or stopped answering.
-    /// A [`ChatEvent::TurnDone`] follows when a turn was running.
-    Failure(Box<TurnFailure>),
-    SelectedModel {
-        model: String,
-        effort: Option<String>,
-    },
-    /// A model selected by the user and confirmed by the runtime.
-    ModelConfirmed {
-        model: String,
-    },
-    SelectedAgent(String),
-    SelectedMode(ChatMode),
-    Approval {
-        request_id: String,
-        summary: String,
-    },
-    Question {
-        request_id: String,
-        question: String,
-        choices: Vec<String>,
-    },
-    Usage(Usage),
-    Mode(bool),
-    /// The chat's display name, from the SDK session name or its summary.
-    Title(String),
 }
 
 #[derive(Clone, Debug)]

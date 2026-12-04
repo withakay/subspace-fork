@@ -10,14 +10,16 @@ pub(super) use failing::end_reported;
 mod forwarding;
 #[path = "chat_held.rs"]
 mod held;
+#[path = "chat_stream.rs"]
+mod stream;
 use super::{
     ChatCommand, ChatEvent, ChatId, ChatPreferences, Client, Event, EventQueue, SessionId,
-    SessionSetup, Transcript, bridge_event, commands::CommandOutcome, commands::invoke_command,
-    display, mpsc, refresh, selection, validate_command,
+    SessionSetup, Transcript, commands::CommandOutcome, commands::invoke_command, display, mpsc,
+    refresh, selection, validate_command,
 };
 use crate::failure::TurnContext;
 use github_copilot_sdk::session::Session;
-use github_copilot_sdk::subscription::{RecvError, RecvErrorKind};
+use github_copilot_sdk::subscription::RecvError;
 use github_copilot_sdk::types::SessionEvent;
 use std::time::Instant;
 use tokio::task::JoinHandle;
@@ -144,6 +146,7 @@ impl Chat {
 
     /// Detaches the session. It stays saved and keeps its name.
     pub(super) async fn close(self, setup: &SessionSetup) {
+        setup.decisions.events.canvases.clear(self.id);
         super::lock(&setup.activity).remove(&self.id);
         setup.decisions.cancel(self.id);
         setup.decisions.detach(self.session.id());
@@ -275,69 +278,6 @@ impl Chat {
         env.events
             .push(Event::of(self.id, ChatEvent::Mode(enabled)))
             .await;
-        Ok(())
-    }
-
-    /// Handles one SDK event and shares the chat's state with the watchdog.
-    pub(super) async fn receive(
-        &mut self,
-        env: &Env<'_>,
-        event: Result<SessionEvent, RecvError>,
-    ) -> Result<(), String> {
-        self.reconcile(env);
-        let result = self.receive_now(env, event).await;
-        self.publish(env);
-        result
-    }
-
-    async fn receive_now(
-        &mut self,
-        env: &Env<'_>,
-        event: Result<SessionEvent, RecvError>,
-    ) -> Result<(), String> {
-        match event {
-            Ok(event) => self.received_event(env, event).await,
-            Err(error) if matches!(error.kind(), RecvErrorKind::Lagged(_)) => {
-                self.recover_stream(env).await
-            }
-            Err(_) => {
-                self.stream_closed(env).await;
-                Ok(())
-            }
-        }
-    }
-
-    async fn received_event(&mut self, env: &Env<'_>, event: SessionEvent) -> Result<(), String> {
-        let value =
-            serde_json::to_value(event).map_err(|_| "Cannot decode Copilot event.".to_string())?;
-        self.last_event = Instant::now();
-        self.turn.observe(&value);
-        if !self.admit(env, value["type"].as_str().unwrap_or_default()) {
-            return Ok(());
-        }
-        let failed = value["type"] == "session.error";
-        let ended = failed || value["type"] == "session.idle";
-        let failure = self.session_failed(env, failed, &value["data"]).await;
-        self.busy &= !ended;
-        bridge_event(self.id, &value, &mut self.transcript, env.events).await;
-        self.recheck_policy(failed).await;
-        if ended {
-            self.end_turn(failure);
-            self.apply_held(env).await;
-        }
-        Ok(())
-    }
-
-    async fn recover_stream(&mut self, env: &Env<'_>) -> Result<(), String> {
-        self.abort(env).await?;
-        publish_history(&self.session, self.id, env.events).await?;
-        self.transcript = Transcript::default();
-        self.busy = false;
-        env.events.push(Event::of(self.id, ChatEvent::Error("Copilot's event stream fell behind. The turn was stopped and SDK history was restored.".into()))).await;
-        env.events
-            .push(Event::of(self.id, ChatEvent::TurnDone))
-            .await;
-        self.apply_held(env).await;
         Ok(())
     }
 }

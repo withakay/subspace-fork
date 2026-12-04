@@ -1,6 +1,8 @@
 //! Explicit GUI renderer. No MCP tools or host operations are registered here.
 #[path = "canvas/history.rs"]
 mod history;
+#[path = "canvas/pending.rs"]
+mod pending;
 use super::{ChatEvent, ChatId, Event, EventQueue};
 use crate::canvas::{MAX_CANVASES, prepare};
 use github_copilot_sdk::canvas::{CanvasDeclaration, CanvasError, CanvasHandler, CanvasResult};
@@ -8,10 +10,23 @@ use github_copilot_sdk::rpc::{
     CanvasProviderCloseRequest, CanvasProviderOpenRequest, CanvasProviderOpenResult,
 };
 pub(super) use history::remember;
+pub(super) use pending::PendingOpens;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 static COMPILE_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+
+/// Publish provider output in the SDK notification stream's order.
+pub(super) async fn publish_opened(chat: ChatId, event: &Value, events: &EventQueue) {
+    if event["type"] == "session.canvas.opened"
+        && let Some(id) = event["data"]["instanceId"].as_str()
+        && let Some(canvas) = events.canvases.take(chat, id, event["data"].get("input"))
+    {
+        events
+            .push(Event::of(chat, ChatEvent::CanvasOpened(canvas)))
+            .await;
+    }
+}
 
 pub(super) fn configure(
     config: super::SessionConfig,
@@ -42,13 +57,8 @@ impl CanvasHandler for Host {
     ) -> CanvasResult<CanvasProviderOpenResult> {
         let id = request.instance_id;
         let newly_reserved = self.reserve(&id)?;
-        let prepared = compile(
-            &self.events,
-            id.clone(),
-            request.canvas_id,
-            request.input.unwrap_or(Value::Null),
-        )
-        .await;
+        let input = request.input.unwrap_or(Value::Null);
+        let prepared = compile(&self.events, id.clone(), request.canvas_id, input.clone()).await;
         let canvas = match prepared {
             Ok(canvas) => canvas,
             Err(error) => {
@@ -63,14 +73,20 @@ impl CanvasHandler for Host {
             status: Some("Ready".into()),
             ..Default::default()
         };
-        self.events
-            .push(Event::of(self.chat, ChatEvent::CanvasOpened(canvas)))
-            .await;
+        if !self.events.canvases.push(self.chat, input, canvas) {
+            if newly_reserved {
+                self.remove(&id);
+            }
+            return Err(CanvasError::new("limit", "Too many pending canvas opens."));
+        }
         Ok(result)
     }
 
     async fn on_close(&self, request: CanvasProviderCloseRequest) -> CanvasResult<()> {
         self.remove(&request.instance_id);
+        self.events
+            .canvases
+            .discard(self.chat, &request.instance_id);
         self.events
             .push(Event::of(
                 self.chat,
@@ -208,9 +224,52 @@ pub(super) async fn restore(
         )
         .await;
         let event = match result {
-            Ok(canvas) => ChatEvent::CanvasOpened(canvas),
+            Ok(canvas) => ChatEvent::CanvasRestored(canvas),
             Err(error) => ChatEvent::Error(format!("Canvas restore: {error}")),
         };
         events.push(Event::of(chat, event)).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ChatEvent, Event, EventQueue, publish_opened};
+    use crate::canvas::{Canvas, CanvasContent, CanvasKind};
+    use serde_json::json;
+    use std::sync::Arc;
+
+    #[tokio::test]
+    async fn early_provider_callback_is_published_after_the_user_notification() {
+        let events = EventQueue::default();
+        let canvas = Arc::new(Canvas {
+            id: "chart".into(),
+            turn: 0,
+            kind: CanvasKind::Chart,
+            title: "Chart".into(),
+            caption: String::new(),
+            opened_at: String::new(),
+            source: "first".into(),
+            content: CanvasContent::Error("fixture".into()),
+        });
+        assert!(events.canvases.push(1, json!({"source":"first"}), canvas));
+        assert!(events.items.lock().unwrap().is_empty());
+        events
+            .push(Event::of(1, ChatEvent::CanvasUserMessage("u1".into())))
+            .await;
+        publish_opened(
+            1,
+            &json!({"type":"session.canvas.opened","data":{
+                "instanceId":"chart","input":{"source":"first"}
+            }}),
+            &events,
+        )
+        .await;
+        let queued = events.items.lock().unwrap();
+        assert!(
+            matches!(queued.front(), Some(Event::Chat { event: ChatEvent::CanvasUserMessage(id), .. }) if id == "u1")
+        );
+        assert!(
+            matches!(queued.get(1), Some(Event::Chat { event: ChatEvent::CanvasOpened(canvas), .. }) if canvas.source == "first")
+        );
     }
 }

@@ -108,7 +108,7 @@ pub(crate) const ITEMS: &[Item] = &[
     Item {
         name: "shell::chat_canvas",
         source: "host/chat/src/agent_chat/canvas.rs",
-        used_in: "Copilot's chart, diagram and drawing area beside a chat.",
+        used_in: "Copilot's chart, diagram and drawing area beside a chat. Transcript cards select the version after each user message; revisions within that message share one card.",
         samples: chat_canvas,
         kit: None,
     },

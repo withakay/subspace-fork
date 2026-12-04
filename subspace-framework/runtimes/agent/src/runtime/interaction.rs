@@ -20,6 +20,8 @@ pub(super) struct EventQueue {
     failure: Mutex<Option<String>>,
     secrets: Mutex<Vec<Secret>>,
     streaming_words: Mutex<HashMap<StreamKey, String>>,
+    #[cfg(feature = "copilot")]
+    pub(super) canvases: super::canvas::PendingOpens,
 }
 
 /// The delta of `chat` that `event` would interrupt, if it is a final row.

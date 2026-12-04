@@ -66,6 +66,7 @@ impl Harness {
         if canvas {
             chat.update(cx, |chat, _| {
                 chat.tab_mut().canvases.items.push(Arc::new(Canvas {
+                    turn: 0,
                     id: "test-canvas".into(),
                     kind: CanvasKind::Diagram,
                     title: "Test diagram".into(),

@@ -27,6 +27,7 @@ pub fn prepare(id: &str, kind: &str, value: Value) -> Result<Arc<Canvas>, String
     let (kind, source, content) = content(kind, input.source)?;
     Ok(Arc::new(Canvas {
         id: id.into(),
+        turn: 0,
         kind,
         title: input.title,
         caption: input.caption,

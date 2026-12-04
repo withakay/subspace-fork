@@ -214,7 +214,7 @@ impl ChatPanel {
 
     /// One tool call: its title, a muted one-line argument summary, and the
     /// result in a bounded block once opened. A failure is red.
-    fn render_tool(
+    pub(super) fn render_tool(
         &self,
         id: &str,
         call: &ToolCall,
@@ -296,10 +296,7 @@ impl ChatPanel {
             Entry::Thinking { seconds, .. } => self
                 .show_thinking
                 .then(|| self.render_thinking(entry, *seconds, tokens, cx)),
-            Entry::Tool(call) => self.canvas_tool_card(call, tokens, cx).or_else(|| {
-                self.show_tools
-                    .then(|| self.render_tool(&entry.id, call, tokens, cx))
-            }),
+            Entry::Tool(_) => self.render_canvas_tool(index, entry, tokens, cx),
         }
     }
 
@@ -339,8 +336,10 @@ impl ChatPanel {
 #[cfg(test)]
 mod tests {
     use super::{chevron, result_lines, tool_colour, tool_icon, tool_label};
+    use crate::agent_chat::canvas::last_canvas_call;
     use crate::tokens::Tokens;
-    use subspace_agent::{ToolCall, ToolStatus};
+    use std::collections::HashMap;
+    use subspace_agent::{Entry, ToolCall, ToolStatus, TranscriptEntry};
     use subspace_lucide::IconName;
 
     fn call(status: ToolStatus, result: &str) -> ToolCall {
@@ -394,5 +393,41 @@ mod tests {
     fn the_chevron_follows_the_fold_state() {
         assert_eq!(chevron(true), IconName::ChevronDown);
         assert_eq!(chevron(false), IconName::ChevronRight);
+    }
+
+    #[test]
+    fn only_the_last_row_for_each_canvas_in_each_turn_is_a_card() {
+        let rows: Vec<_> = ["a", "a", "b", "a", "a"]
+            .into_iter()
+            .enumerate()
+            .map(|(index, id)| {
+                let mut call = call(ToolStatus::Done, "");
+                call.detail = format!("canvasInstanceId={id}");
+                TranscriptEntry {
+                    id: index.to_string(),
+                    entry: Entry::Tool(call),
+                }
+            })
+            .collect();
+        let turns = HashMap::from([
+            ("0".into(), 0),
+            ("1".into(), 0),
+            ("2".into(), 0),
+            ("3".into(), 0),
+            ("4".into(), 1),
+        ]);
+        let cards: Vec<_> = rows
+            .iter()
+            .enumerate()
+            .filter_map(|(index, row)| {
+                let Entry::Tool(call) = &row.entry else {
+                    return None;
+                };
+                let turn = turns[&row.id];
+                let id = call.detail.strip_prefix("canvasInstanceId=").unwrap();
+                last_canvas_call(&rows, &turns, index, turn, id).then_some(index)
+            })
+            .collect();
+        assert_eq!(cards, [2, 3, 4]);
     }
 }

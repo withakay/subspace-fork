@@ -17,6 +17,7 @@ use gpui_kit::{
 };
 use std::sync::Arc;
 use subspace_agent::canvas::{Canvas, CanvasKind};
+use subspace_agent::{Entry, TranscriptEntry};
 use subspace_lucide::IconName;
 
 struct Resize;
@@ -223,23 +224,61 @@ impl ChatPanel {
         }
     }
 
-    pub(super) fn canvas_tool_card(
+    pub(super) fn render_canvas_tool(
+        &self,
+        index: usize,
+        entry: &TranscriptEntry,
+        tokens: &Tokens,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let Entry::Tool(call) = &entry.entry else {
+            return None;
+        };
+        let turn = self
+            .tab()
+            .canvas_row_turns
+            .get(&entry.id)
+            .copied()
+            .unwrap_or(self.tab().canvas_turn);
+        let duplicate = call
+            .detail
+            .strip_prefix("canvasInstanceId=")
+            .is_some_and(|id| {
+                !last_canvas_call(
+                    &self.tab().entries,
+                    &self.tab().canvas_row_turns,
+                    index,
+                    turn,
+                    id,
+                )
+            });
+        let card = (!duplicate)
+            .then(|| self.canvas_tool_card(call, turn, tokens, cx))
+            .flatten();
+        card.or_else(|| {
+            self.show_tools
+                .then(|| self.render_tool(&entry.id, call, tokens, cx))
+        })
+    }
+
+    fn canvas_tool_card(
         &self,
         call: &ToolCall,
+        turn: u64,
         tokens: &Tokens,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let id = call.detail.strip_prefix("canvasInstanceId=")?;
-        let canvas = self.tab().canvas_history.get(id)?.clone();
+        let canvas = self
+            .tab()
+            .canvas_history
+            .get(&(id.to_owned(), turn))?
+            .clone();
         Some(self.canvas_card(canvas, tokens, cx))
     }
 
     fn canvas_card(&self, canvas: Arc<Canvas>, tokens: &Tokens, cx: &mut Context<Self>) -> Div {
-        let selected = self
-            .tab()
-            .canvases
-            .current()
-            .is_some_and(|item| item.id == canvas.id);
+        let selected = canvas_is_shown(&self.tab().canvases, self.sessions_open, &canvas);
         h_flex()
             .p_2()
             .gap_2()
@@ -253,23 +292,41 @@ impl ChatPanel {
             )))
             .child(
                 action_button(
-                    SharedString::from(format!("show-canvas:{}", canvas.id)),
+                    SharedString::from(format!("show-canvas:{}:{}", canvas.id, canvas.turn)),
                     Intent::Neutral,
                     Some(IconName::ExternalLink),
                     "Show in canvas",
                 )
                 .on_click(cx.listener(move |chat, _, _, cx| {
-                    chat.send(
-                        subspace_agent::Command::Chat {
-                            chat: chat.tab().id,
-                            command: subspace_agent::ChatCommand::OpenCanvas(canvas.clone()),
-                        },
-                        cx,
-                    );
+                    if let Err(error) = chat.tab_mut().canvases.open(canvas.clone()) {
+                        chat.tab_mut().set_error(error);
+                    }
                     cx.notify();
                 })),
             )
     }
+}
+
+pub(super) fn last_canvas_call(
+    entries: &[TranscriptEntry],
+    turns: &std::collections::HashMap<String, u64>,
+    index: usize,
+    turn: u64,
+    id: &str,
+) -> bool {
+    !entries[index + 1..].iter().any(|later| {
+        turns.get(&later.id).copied() == Some(turn)
+            && matches!(&later.entry, Entry::Tool(other) if other.detail.strip_prefix("canvasInstanceId=") == Some(id))
+    })
+}
+
+fn canvas_is_shown(
+    list: &subspace_agent::canvas::CanvasList,
+    sessions: bool,
+    canvas: &Canvas,
+) -> bool {
+    shown_canvas(list, sessions)
+        .is_some_and(|item| item.id == canvas.id && item.turn == canvas.turn)
 }
 
 fn kind_icon(kind: CanvasKind) -> subspace_lucide::SvgIcon {
