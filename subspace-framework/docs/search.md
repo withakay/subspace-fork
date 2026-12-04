@@ -27,11 +27,22 @@ stops cache reads and future writes.
 
 ## Search and open a result
 
-Choose the current board or all participating boards, enter words and press
+Choose all cached boards or one board, enter words and press
 **Enter**. All words must match eligible indexed text. Search is case-insensitive
 and supports Unicode words. The final word also matches a prefix, as in `/`
 item search. Earlier words match complete tokens. SQL, wildcard and Boolean
 query syntax are not exposed.
+
+Search starts with **All boards** selected. The scope group lists boards with
+caching enabled in Space order. If caching is off for the current board, its
+choice remains visible but disabled. Scroll the group horizontally when it
+does not fit.
+
+A recognised code path in the result metadata enables syntax colours.
+Diff lines and paired inline-code marks are also styled. Other fragments
+remain plain text. Excerpt links do not open separately from the result.
+
+[Change record](changes/search-scope-and-highlighting/README.md)
 
 Use the arrow keys to select a result and **Enter** to open it. Results identify
 their source and refresh time; the excerpt comes from the result's body. Opening a retained message does not fetch more

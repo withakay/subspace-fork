@@ -78,6 +78,7 @@ pub struct LozengeGroup {
     selected: Option<usize>,
     on_select: Option<SelectHandler>,
     joined: Option<JoinedSize>,
+    neutral: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -109,6 +110,7 @@ impl LozengeGroup {
             selected: None,
             on_select: None,
             joined: None,
+            neutral: false,
         }
     }
 
@@ -128,6 +130,14 @@ impl LozengeGroup {
     pub fn selected(mut self, index: Option<usize>) -> Self {
         self.selected = index;
         self
+    }
+
+    /// A flat neutral group with a filled selection and no accent outline.
+    pub fn neutral(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
+        Self {
+            neutral: true,
+            ..Self::new(id, label)
+        }
     }
 
     /// Joins the choices edge to edge using the theme's joined-lozenge controls.
@@ -204,6 +214,7 @@ impl RenderOnce for LozengeGroup {
             focus: focus_handles(&self.id, &self.items, window, cx),
             disabled,
             on_select: self.on_select,
+            neutral: self.neutral,
         };
         h_flex()
             .id(self.id)
@@ -211,7 +222,10 @@ impl RenderOnce for LozengeGroup {
             .role(Role::RadioGroup)
             .aria_label(self.label)
             .flex_shrink_0()
-            .when(self.joined.is_none(), |group| group.gap_1())
+            .when(self.joined.is_none() && !self.neutral, |group| {
+                group.gap_1()
+            })
+            .when(self.neutral, |group| group.bg(tokens.pane).rounded_full())
             .items_center()
             .children(
                 self.items
@@ -255,6 +269,7 @@ struct Shared {
     disabled: Rc<[bool]>,
     focus: Rc<[FocusHandle]>,
     on_select: Option<SelectHandler>,
+    neutral: bool,
 }
 
 /// How one lozenge shows this frame.
@@ -273,7 +288,13 @@ impl Shared {
         let chosen = self.selected == Some(index);
         let handle = self.focus[index].clone().tab_stop(self.stop == Some(index));
         let ring = handle.is_focused(window) && window.last_input_was_keyboard();
-        let text = if chosen {
+        let text = if self.neutral {
+            if item.disabled {
+                self.tokens.muted.opacity(DISABLED_LABEL_OPACITY)
+            } else {
+                self.tokens.fg
+            }
+        } else if chosen {
             self.marking.label
         } else if item.disabled {
             self.tokens.muted.opacity(DISABLED_LABEL_OPACITY)
@@ -290,7 +311,9 @@ impl Shared {
                 Toggled::False
             },
             text,
-            glyph: if chosen {
+            glyph: if self.neutral {
+                text
+            } else if chosen {
                 self.marking.label
             } else {
                 self.tokens.muted
@@ -322,8 +345,19 @@ impl Shared {
             .aria_position_in_set(index + 1)
             .aria_size_of_set(self.count)
             .track_focus(&state.handle)
-            .map(|pill| pill_style(pill, marking, state.ring, item.disabled, &self.tokens))
-            .when_some(self.joined, |pill, material| {
+            .map(|pill| {
+                if self.neutral {
+                    style::neutral(
+                        pill,
+                        (index, self.count),
+                        (state.chosen, state.ring, item.disabled),
+                        &self.tokens,
+                    )
+                } else {
+                    pill_style(pill, marking, state.ring, item.disabled, &self.tokens)
+                }
+            })
+            .when_some(self.joined.filter(|_| !self.neutral), |pill, material| {
                 style::join(pill, index, self.count, self.selected, material)
                     .when(!state.chosen, |pill| {
                         pill.bg(style::joined_glass(&self.tokens, material.glass))

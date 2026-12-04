@@ -234,6 +234,10 @@ listed beside the reusable input and snapshot modules they consume.
 
 ### Catalogue entries without a card
 
+`LozengeGroup::neutral()` uses pane and hover tokens for a flat group with a
+filled selected segment and normal foreground text. It retains radio-group
+keyboard behaviour. Default and joined groups keep their existing styling.
+
 These public modules and catalogue entries have no Component gallery card of
 their own. A shell surface's card is named in its reason. The gallery tests
 read this table: an entry here needs no card, and a card name in a reason

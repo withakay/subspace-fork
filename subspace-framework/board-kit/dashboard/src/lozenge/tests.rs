@@ -100,12 +100,15 @@ mod rendered {
     struct Group {
         chosen: Rc<Cell<usize>>,
         joined: bool,
+        neutral: bool,
     }
 
     impl Render for Group {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
             let chosen = self.chosen.clone();
-            let group = if self.joined {
+            let group = if self.neutral {
+                LozengeGroup::neutral("place", "Position")
+            } else if self.joined {
                 LozengeGroup::joined("place", "Position")
             } else {
                 LozengeGroup::new("place", "Position")
@@ -130,9 +133,38 @@ mod rendered {
         let (_, cx) = cx.add_window_view(move |_, _| Group {
             chosen: shared,
             joined,
+            neutral: false,
         });
         cx.update(|window, cx| window.render_frame(cx));
         (chosen, cx)
+    }
+
+    #[gpui_kit::test]
+    fn neutral_choices_keep_keyboard_selection_and_stable_geometry(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let chosen = Rc::new(Cell::new(0));
+        let shared = chosen.clone();
+        let (_, cx) = cx.add_window_view(move |_, _| Group {
+            chosen: shared,
+            joined: false,
+            neutral: true,
+        });
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            let before = window.find(id("top")).bounds();
+            assert_eq!(window.find("place").role(), Some(Role::RadioGroup));
+            window.focus_next(cx);
+            window.press("right", cx);
+            assert_eq!(chosen.get(), 1);
+            window.render_frame(cx);
+            assert_eq!(window.find(id("top")).bounds(), before);
+            window.press("right", cx);
+            assert_eq!(chosen.get(), 1);
+            window.click(id("bottom"), cx);
+            assert_eq!(chosen.get(), 1);
+            window.click(id("side"), cx);
+            assert_eq!(chosen.get(), 0);
+        });
     }
 
     #[gpui_kit::test]

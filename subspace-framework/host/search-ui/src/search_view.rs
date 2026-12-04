@@ -1,8 +1,10 @@
 //! Native, offline-first full-text search surface shared by Subspace products.
 
+mod excerpt;
 mod monitor;
 mod operations;
 mod policy;
+mod source_editor;
 mod view;
 
 #[cfg(test)]
@@ -34,8 +36,14 @@ pub struct SearchView {
     current: String,
     input: Entity<InputState>,
     all: bool,
+    scope_board: Option<String>,
     rerank: bool,
     response: Option<SearchResponse>,
+    excerpts: Vec<excerpt::Prepared>,
+    excerpt_theme: Option<(
+        std::sync::Arc<gpui_kit::component::highlighter::HighlightTheme>,
+        gpui_kit::Hsla,
+    )>,
     result_stamp: Option<u64>,
     selected: Option<usize>,
     scroll: ScrollHandle,
@@ -88,9 +96,12 @@ impl SearchView {
             boards,
             current,
             input,
-            all: false,
+            all: true,
+            scope_board: None,
             rerank: false,
             response: None,
+            excerpts: Vec::new(),
+            excerpt_theme: None,
             result_stamp: None,
             selected: None,
             scroll: ScrollHandle::new(),
@@ -129,6 +140,8 @@ impl SearchView {
     fn invalidate(&mut self, cx: &mut Context<Self>) {
         self.generation = self.generation.wrapping_add(1);
         self.response = None;
+        self.excerpts.clear();
+        self.excerpt_theme = None;
         self.result_stamp = None;
         self.selected = None;
         self.loading = false;

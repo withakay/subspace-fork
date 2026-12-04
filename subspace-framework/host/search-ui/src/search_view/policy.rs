@@ -5,8 +5,25 @@ const RESULT_LIMIT: usize = 100;
 const BYTES_PER_GB: f64 = 1_000_000_000.;
 const MIN_QUOTA_BYTES: f64 = 1.;
 
+#[cfg(test)]
 pub(super) fn participates(sources: &[SourceStatus], board: &str) -> bool {
     sources.iter().any(|source| source.board == board)
+}
+
+pub(super) fn scope_boards(
+    boards: &[(String, String)],
+    sources: &[SourceStatus],
+    current: &str,
+) -> Vec<(String, bool)> {
+    boards
+        .iter()
+        .filter_map(|(id, _)| {
+            let enabled = sources
+                .iter()
+                .any(|source| source.board == *id && source.enabled);
+            (enabled || id == current).then(|| (id.clone(), enabled))
+        })
+        .collect()
 }
 
 pub(super) fn query(text: &str, current: &str, all: bool, rerank: bool) -> Result<Query, String> {
@@ -77,8 +94,33 @@ pub(super) fn step(selected: Option<usize>, count: usize, down: bool) -> Option<
 
 #[cfg(test)]
 mod tests {
-    use super::{draft_policy, participates, query, step};
+    use super::{draft_policy, participates, query, scope_boards, step};
     use crate::full_text::SourceStatus;
+
+    #[test]
+    fn scope_choices_keep_space_order_and_the_disabled_current_board() {
+        let boards = ["first", "current", "last", "other"].map(|id| (id.to_owned(), id.to_owned()));
+        let source = |board: &str, enabled| SourceStatus {
+            board: board.into(),
+            enabled,
+            account: None,
+            records: 0,
+            bytes: 0,
+            message: String::new(),
+        };
+        assert_eq!(
+            scope_boards(
+                &boards,
+                &[source("last", true), source("first", true)],
+                "current"
+            ),
+            [
+                ("first".into(), true),
+                ("current".into(), false),
+                ("last".into(), true)
+            ]
+        );
+    }
 
     #[test]
     fn current_scope_uses_engine_participation_not_labels_or_opt_in_state() {

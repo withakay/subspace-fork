@@ -1,7 +1,6 @@
-use gpui_kit::component::input::InputState;
 use gpui_kit::{AppContext as _, Context, Window};
 
-use super::{SearchView, SearchViewEvent, SourceEditor, policy};
+use super::{SearchView, SearchViewEvent, policy, source_editor::source_editor};
 use crate::full_text::{Policy, Service};
 
 impl SearchView {
@@ -23,7 +22,7 @@ impl SearchView {
     fn query(&mut self, keep_selection: bool, window: &mut Window, cx: &mut Context<Self>) {
         let query = match policy::query(
             &self.input.read(cx).value(),
-            &self.current,
+            self.scope_board.as_deref().unwrap_or(&self.current),
             self.all,
             self.rerank,
         ) {
@@ -71,6 +70,8 @@ impl SearchView {
                 .position(|next| next.target == hit.target)
         });
         self.error = None;
+        self.excerpts.clear();
+        self.excerpt_theme = None;
         self.response = Some(response);
     }
 
@@ -101,8 +102,13 @@ impl SearchView {
                 }
                 match result {
                     Ok((sources, policies, model)) => {
-                        if !policy::participates(&sources, &this.current) {
+                        if this.scope_board.as_ref().is_some_and(|board| {
+                            !sources
+                                .iter()
+                                .any(|source| source.board == *board && source.enabled)
+                        }) {
                             this.all = true;
+                            this.scope_board = None;
                         }
                         this.sources = sources;
                         this.model = model;
@@ -126,7 +132,17 @@ impl SearchView {
             return;
         };
         let before = response.hits.len();
-        response.hits.retain(|hit| self.service.shows(hit));
+        let mut index = 0;
+        response.hits.retain(|hit| {
+            let keep = self.service.shows(hit);
+            if !keep && index < self.excerpts.len() {
+                self.excerpts.remove(index);
+            }
+            if keep {
+                index += 1;
+            }
+            keep
+        });
         if response.hits.len() != before {
             self.selected = None;
         }
@@ -276,33 +292,5 @@ impl SearchView {
         })
         .detach();
         cx.notify();
-    }
-}
-
-fn source_editor(
-    board: String,
-    policy: Policy,
-    window: &mut Window,
-    cx: &mut Context<SearchView>,
-) -> SourceEditor {
-    let days = cx.new(|cx| {
-        let mut input = InputState::new(window, cx);
-        input.set_value(policy.retention_days.to_string(), window, cx);
-        input
-    });
-    let gigabytes = cx.new(|cx| {
-        let mut input = InputState::new(window, cx);
-        input.set_value(
-            (policy.max_bytes as f64 / 1_000_000_000.).to_string(),
-            window,
-            cx,
-        );
-        input
-    });
-    SourceEditor {
-        board,
-        policy,
-        days,
-        gigabytes,
     }
 }

@@ -3,10 +3,12 @@ mod header_tests;
 mod sources;
 
 use gpui_kit::component::list::ListItem;
-use gpui_kit::component::{Disableable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, Context, Div, Global, InteractiveElement as _, IntoElement, KeyBinding,
-    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Window, actions, div,
+    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
+    Window, actions, div,
 };
 use subspace_lucide::IconName;
 
@@ -16,9 +18,9 @@ use subspace_dashboard::{
     action::{Intent, action_button},
     fields::{self, InputRole},
     icon_button::IconButton,
+    lozenge::{Lozenge, LozengeGroup},
     rich,
     surface_header::SurfaceHeader,
-    tabs::{self, TabSpec},
 };
 
 actions!(subspace_full_text, [Next, Previous, Activate, Close]);
@@ -42,6 +44,7 @@ pub(super) fn bind_keys(cx: &mut App) {
 impl Render for SearchView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.drop_hidden();
+        self.prepare_excerpts(cx);
         let t = Tokens::current(cx);
         v_flex()
             .id("full-text-search")
@@ -158,21 +161,41 @@ impl SearchView {
     }
 
     fn scope_bar(&self, cx: &mut Context<Self>) -> Div {
+        let boards = policy::scope_boards(&self.boards, &self.sources, &self.current);
+        let selected = if self.all {
+            Some(0)
+        } else {
+            boards
+                .iter()
+                .position(|(id, _)| Some(id) == self.scope_board.as_ref())
+                .map(|index| index + 1)
+        };
+        let items = boards
+            .iter()
+            .map(|(id, enabled)| Lozenge::new(id.clone(), self.board_name(id)).disabled(!enabled));
+        let scope = LozengeGroup::neutral("search-scope", "Search scope")
+            .item(Lozenge::new("all-boards", "All boards"))
+            .items(items)
+            .selected(selected)
+            .on_select(cx.listener(move |this, index: &usize, window, cx| {
+                this.all = *index == 0;
+                this.scope_board = index
+                    .checked_sub(1)
+                    .and_then(|index| boards.get(index))
+                    .map(|(id, _)| id.clone());
+                this.submit(window, cx);
+            }));
         h_flex()
             .justify_between()
             .gap_3()
             .child(
-                tabs::tab_bar("search-scope")
-                    .selected_index(usize::from(self.all))
-                    .child(tabs::tab(
-                        TabSpec::new(self.board_name(&self.current), IconName::LayoutDashboard)
-                            .disabled(!policy::participates(&self.sources, &self.current)),
-                    ))
-                    .child(tabs::tab(TabSpec::new("All boards", IconName::Layers)))
-                    .on_click(cx.listener(|this, index: &usize, window, cx| {
-                        this.all = *index == 1;
-                        this.submit(window, cx);
-                    })),
+                div()
+                    .id("search-scope-scroll")
+                    .test_support()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_x_scroll()
+                    .child(h_flex().child(scope)),
             )
             .child(
                 action_button(
@@ -282,9 +305,34 @@ impl SearchView {
                             .child(hit.document.title.clone()),
                     )
                     .child(div().text_color(t.muted).child(source))
-                    .child(div().child(hit.excerpt.clone())),
+                    .child(self.excerpt(index, &hit.excerpt, cx)),
             )
             .on_click(cx.listener(move |this, _, window, cx| this.open_result(index, window, cx)))
+    }
+
+    fn excerpt(&self, index: usize, fallback: &str, cx: &Context<Self>) -> Div {
+        let Some(prepared) = self.excerpts.get(index) else {
+            return div().child(fallback.to_owned());
+        };
+        let tokens = Tokens::current(cx);
+        let mono = cx.theme().mono_font_family.clone();
+        v_flex().children(prepared.lines.iter().map(|line| {
+            let colour = match line.kind {
+                super::excerpt::LineKind::Added => tokens.green,
+                super::excerpt::LineKind::Removed => tokens.red,
+                super::excerpt::LineKind::Plain => tokens.fg,
+            };
+            div()
+                .text_color(colour)
+                .when(
+                    prepared.kind == super::excerpt::Kind::Diff || prepared.language.is_some(),
+                    |line| line.font_family(mono.clone()),
+                )
+                .child(
+                    gpui_kit::StyledText::new(line.text.clone())
+                        .with_highlights(line.syntax.clone()),
+                )
+        }))
     }
 }
 

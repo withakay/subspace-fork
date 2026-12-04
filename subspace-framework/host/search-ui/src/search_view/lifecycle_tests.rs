@@ -6,6 +6,8 @@ use gpui_kit::{Entity, TestAppContext, VisualTestContext};
 use super::{SearchView, SearchViewEvent};
 use crate::full_text::{Document, Policy, Scope, Service};
 
+mod scope_tests;
+
 fn populated(root: &std::path::Path) -> (Service, Scope) {
     let scope = Scope {
         app: "test-app".into(),

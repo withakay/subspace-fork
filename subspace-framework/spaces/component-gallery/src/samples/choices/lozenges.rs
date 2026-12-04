@@ -43,6 +43,18 @@ fn views() -> [Lozenge; 3] {
     ]
 }
 
+fn neutral_sample(gallery: &ComponentGallery, cx: &mut Context<ComponentGallery>) -> Sample {
+    let id = "gallery-sample:lozenge-neutral";
+    sample(
+        "Neutral",
+        controlled(LozengeGroup::neutral(id, "Search scope"), id, gallery, cx).items([
+            Lozenge::new("all", "All"),
+            Lozenge::new("mine", "Mine"),
+            Lozenge::new("disabled", "Unavailable").disabled(true),
+        ]),
+    )
+}
+
 /// A row of lozenge radio buttons: no choice yet, chosen, with a disabled
 /// choice, and labels only. Left and Right move the choice; Space or Enter
 /// chooses the focused one.
@@ -99,6 +111,7 @@ pub(crate) fn lozenge_groups(
                         .map(|(index, item)| item.disabled(index == 2)),
                 ),
             ),
+            neutral_sample(gallery, cx),
             sample(
                 "Labels only",
                 group("gallery-sample:lozenge-labels", Some(1))

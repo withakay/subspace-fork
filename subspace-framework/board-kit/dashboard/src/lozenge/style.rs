@@ -129,6 +129,34 @@ pub(super) fn join<E: Styled + FluentBuilder>(
         })
 }
 
+/// Neutral segments share a flat surface; only the outer ends are rounded.
+pub(super) fn neutral<E: Styled + InteractiveElement + FluentBuilder>(
+    segment: E,
+    (index, count): (usize, usize),
+    (chosen, ring, disabled): (bool, bool, bool),
+    tokens: &Tokens,
+) -> E {
+    segment
+        .flex_shrink_0()
+        .gap_1()
+        .items_center()
+        .h(tokens.row_height)
+        .px(tokens.pad_x)
+        .when(index == 0, |segment| segment.rounded_l_full())
+        .when(index + 1 == count, |segment| segment.rounded_r_full())
+        .when(chosen, |segment| segment.bg(tokens.hair))
+        .when(ring, |segment| {
+            segment.shadow(vec![
+                BoxShadow::new(px(0.), px(0.), tokens.fg_strong)
+                    .spread_radius(px(FOCUS_RING_PX))
+                    .inset(),
+            ])
+        })
+        .when(!chosen && !disabled, |segment| {
+            segment.hover(|style| style.bg(tokens.hair))
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use gpui_kit::{Styled as _, div, px};

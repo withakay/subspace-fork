@@ -38,7 +38,6 @@ pub fn language(path: &str) -> Option<&'static str> {
 }
 
 /// Style runs per line of `texts`, parsed as one text.
-// qual:api
 pub fn line_runs(
     language: &str,
     texts: &[String],
