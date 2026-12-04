@@ -29,7 +29,7 @@ pub(crate) const ITEMS: &[Item] = &[
     Item {
         name: "list::render",
         source: "board-kit/dashboard/src/list/view.rs",
-        used_in: "The heading and context used by Issues, PRs and Actions, and grouped rows. Select a row, fold a group or use the arrow keys. Actions adds a note while a repository loads or when its filter matches nothing. A failure over retained rows shows the Space's recovery actions and progress note.",
+        used_in: "The heading and context used by Issues, PRs and Actions, and grouped rows. Select a row, fold a group or use the arrow keys. Turn Wrap on and enlarge Group headings in Appearance to check the first-line alignment of the icon and fold arrow. Actions adds a note while a repository loads or when its filter matches nothing. A failure over retained rows shows the Space's recovery actions and progress note.",
         samples: list_render,
         kit: None,
     },

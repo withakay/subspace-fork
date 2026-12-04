@@ -81,6 +81,8 @@ If you want to build a Space or know what the Framework offers one, read
 
 ## Change records
 
+- [Group heading glyph alignment](changes/group-heading-glyph-alignment/README.md):
+  fold arrows and leading icons follow the first heading line.
 - [Space settings lead content](changes/settings-editor-lead/README.md):
   optional cached content before connection fields in the retained editor.
 - [Linked screenshots and wider docks](changes/linked-screenshots-and-docks/README.md)

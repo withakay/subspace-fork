@@ -1,13 +1,16 @@
 //! The two kinds of line in a list, a group header and an item row, and a
 //! group's note, the quiet line under its last row.
 
+#[cfg(test)]
+mod alignment_tests;
 mod band;
+mod group_slot;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, ClickEvent, Context, Div, ElementId, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Role, SharedString, Stateful, StatefulInteractiveElement, Styled,
+    ParentElement, Pixels, Role, SharedString, Stateful, StatefulInteractiveElement, Styled,
     TestSupportExt as _, div, px,
 };
 
@@ -22,6 +25,7 @@ use crate::tokens::Tokens;
 use crate::truncated;
 use crate::typography;
 use band::band;
+use group_slot::GroupSlot;
 
 /// Shared row frame: height, padding, separator and selection fill. With a
 /// row inset, hover and selection are a rounded fill inside the row and rows
@@ -150,38 +154,30 @@ pub(super) fn group_row<D: ListDashboard>(
     let key = group.key.clone();
     let facts = this.group_menu(group);
     let indicators = group_indicators(&group.key, this.group_indicators(group, cx), tokens);
-    let capsule = tokens.inset_rows();
+    let heading_size = if this.group_heading_matches_row() {
+        tokens.row_font
+    } else {
+        px(cx
+            .try_global::<typography::Typography>()
+            .map(|style| style.group_heading.size)
+            .unwrap_or(typography::GROUP_HEADING_SIZE_DEFAULT))
+    };
     let header = group_frame(this, &group.key, selected, wrap, tokens)
-        .child(
-            div()
-                .w(px(FOLD_ARROW_WIDTH_PX))
-                .flex_shrink_0()
-                .text_color(tokens.muted)
-                .child(if folded { "▸" } else { "▾" }),
-        )
-        .child(
-            this.group_leading(group, cx)
-                .unwrap_or_else(|| glyph(&group.icon, tokens).into_any_element()),
-        )
-        .child(
-            typography::group_heading(
-                title(
-                    SharedString::from(format!("list-group-title:{}", group.key)),
-                    group.name.clone(),
-                    wrap,
-                )
-                .when(this.group_count_after_name(), |name| name.flex_initial()),
-                cx,
-            )
-            .when(this.group_heading_matches_row(), |name| {
-                name.text_size(tokens.row_font)
-            })
-            .text_color(if capsule {
-                tokens.muted
-            } else {
-                tokens.fg_strong
+        .child(group_fold(&group.key, folded, heading_size, tokens))
+        .child(GroupSlot::new(
+            format!("list-group-leading:{}", group.key),
+            heading_size,
+            this.group_leading(group, cx).unwrap_or_else(|| {
+                glyph(&group.icon, tokens)
+                    .id(SharedString::from(format!(
+                        "list-group-glyph:{}",
+                        group.key
+                    )))
+                    .test_support()
+                    .into_any_element()
             }),
-        )
+        ))
+        .child(group_title(this, group, wrap, tokens, cx))
         .when_some(group.count.clone(), |row, count| {
             row.child(group_count(&group.key, count, tokens))
         })
@@ -199,6 +195,53 @@ pub(super) fn group_row<D: ListDashboard>(
         }
         None => header.into_any_element(),
     }
+}
+
+fn group_fold(key: &str, folded: bool, heading_size: Pixels, tokens: &Tokens) -> GroupSlot {
+    GroupSlot::new(
+        format!("list-group-fold:{key}"),
+        heading_size,
+        div()
+            .id(SharedString::from(format!("list-group-fold-glyph:{key}")))
+            .test_support()
+            .w(px(FOLD_ARROW_WIDTH_PX))
+            .text_color(tokens.muted)
+            .child(if folded { "▸" } else { "▾" }),
+    )
+}
+
+fn group_title<D: ListDashboard>(
+    this: &D,
+    group: &Group,
+    wrap: bool,
+    tokens: &Tokens,
+    cx: &mut Context<D>,
+) -> impl IntoElement {
+    typography::group_heading(
+        div()
+            .id(SharedString::from(format!(
+                "list-group-title:{}",
+                group.key
+            )))
+            .test_support()
+            .min_w_0()
+            .flex_1()
+            .when(this.group_count_after_name(), |name| name.flex_initial())
+            .child(title(
+                SharedString::from(format!("list-group-text:{}", group.key)),
+                group.name.clone(),
+                wrap,
+            )),
+        cx,
+    )
+    .when(this.group_heading_matches_row(), |name| {
+        name.text_size(tokens.row_font)
+    })
+    .text_color(if tokens.inset_rows() {
+        tokens.muted
+    } else {
+        tokens.fg_strong
+    })
 }
 
 fn group_count(key: &str, count: SharedString, tokens: &Tokens) -> impl IntoElement {
@@ -241,16 +284,7 @@ pub(super) fn item_row<D: ListDashboard>(
             this.row_leading(row, cx)
                 .unwrap_or_else(|| glyph(&row.icon, tokens).into_any_element()),
         )
-        .when_some(row.id.clone(), |el, id| {
-            el.child(
-                div()
-                    .flex_shrink_0()
-                    .min_w(px(ROW_ID_MIN_WIDTH_PX))
-                    .text_xs()
-                    .text_color(tokens.muted)
-                    .child(id),
-            )
-        })
+        .when_some(row.id.clone(), |el, id| el.child(item_id(id, tokens)))
         .child(
             title(
                 SharedString::from(format!("list-row-title:{}", row.key)),
@@ -272,8 +306,18 @@ pub(super) fn item_row<D: ListDashboard>(
                 activate(this, cx);
             }
         }))
+        .test_support()
         .anchored_context_menu(move |popup, window, cx| menu(popup, window, cx))
         .into_any_element()
+}
+
+fn item_id(id: SharedString, tokens: &Tokens) -> Div {
+    div()
+        .flex_shrink_0()
+        .min_w(px(ROW_ID_MIN_WIDTH_PX))
+        .text_xs()
+        .text_color(tokens.muted)
+        .child(id)
 }
 
 /// A group's note: a quiet line indented like the group's rows, which the

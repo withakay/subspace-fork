@@ -68,7 +68,11 @@ fn groups() -> Vec<Group> {
         .map(|(name, icon, rows)| Group {
             key: (*name).into(),
             icon: Glyph::new(*icon, Tone::Muted),
-            name: (*name).into(),
+            name: if *name == "example/component-gallery" {
+                "Example repository with a long group heading".into()
+            } else {
+                (*name).into()
+            },
             count: Some(rows.len().to_string().into()),
             rows: rows.iter().copied().map(row).collect(),
         })
@@ -238,6 +242,15 @@ impl ListDashboard for FixtureList {
 
     fn detail(&self, _: &str) -> Option<Detail> {
         None
+    }
+
+    fn group_leading(&self, group: &Group, _: &App) -> Option<AnyElement> {
+        use gpui_kit::component::{Icon, Sizable as _};
+        (group.key == "example/component-gallery").then(|| {
+            Icon::from(IconName::TriangleAlert)
+                .xsmall()
+                .into_any_element()
+        })
     }
 
     fn activates_on_click(&self, row: &Row) -> bool {
