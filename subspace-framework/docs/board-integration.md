@@ -376,9 +376,10 @@ terminal panel is an example.
   The host strips that key before calling the factory and supplies the shared
   saved-token row. Clear and replacement are drafts until Save. Blank input
   keeps the saved secret. Saving clears new input and writes an owner-only file.
-- **Status**: the Space's `BoardSettingsEditor` view can render a non-secret
-  status from its own background state. Do not resolve credentials or make
-  network calls during render.
+- **Status**: the optional `BoardSettingsEditor::lead` renders non-secret
+  cached status after Background updates and before connection fields, using
+  the same retained editor. It defaults to no content. Do not resolve
+  credentials or make network calls during render.
 - **Use it when**: the board keeps a token or key in its own settings file.
 - **Reference**: [Settings editors](settings.md) gives the API and an example.
 

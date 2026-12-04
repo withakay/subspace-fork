@@ -63,6 +63,7 @@ fn board_page(
     let body = v_flex()
         .gap_3()
         .child(board_controls(settings, board.id, locked, tokens, cx))
+        .children(board_leads(settings, id, cx))
         .child(own_fields)
         .children(features::stable_feature_rows(
             settings,
@@ -92,6 +93,15 @@ fn board_page(
         cx,
     )
     .into_any_element()
+}
+
+fn board_leads(settings: &Settings, id: &str, cx: &mut Context<Settings>) -> Vec<AnyElement> {
+    settings
+        .board_editors
+        .iter()
+        .filter(|draft| draft.id == id)
+        .filter_map(|draft| draft.editor.lead(cx))
+        .collect()
 }
 
 /// The board's own description, or a generic line for a board without one.

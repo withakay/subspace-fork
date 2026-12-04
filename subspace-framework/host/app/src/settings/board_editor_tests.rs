@@ -2,8 +2,9 @@ use std::{path::Path, sync::Arc};
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, Global, IntoElement, Render, Subscription,
-    TestAppContext, Window, WindowHandle,
+    App, AppContext as _, Context, Entity, Global, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, StatefulInteractiveElement as _, Subscription, TestAppContext,
+    TestSupportExt as _, Window, WindowHandle,
 };
 use serde_json::{Map, Value, json};
 use subspace_core::{
@@ -34,6 +35,17 @@ impl Render for FixtureEditor {
 }
 
 impl BoardSettingsEditor for FixtureEditor {
+    fn lead(&mut self, _: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        Some(
+            gpui_kit::div()
+                .id("fixture-settings-lead")
+                .test_support()
+                .aria_label("Connection status")
+                .child("Connection status")
+                .into_any_element(),
+        )
+    }
+
     fn snapshot(&self, cx: &App) -> Value {
         json!(self.input.read(cx).value())
     }

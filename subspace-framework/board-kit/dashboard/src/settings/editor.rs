@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use gpui_kit::{AnyView, App, Context, Entity, Render, Subscription, Window};
+use gpui_kit::{AnyElement, AnyView, App, Context, Entity, Render, Subscription, Window};
 use serde_json::{Map, Value};
 
 pub type SettingsEditorFactory =
@@ -12,6 +12,11 @@ pub type SettingsEditorFactory =
 /// persistence and declared secret fields. The factory receives the board's
 /// own settings file, with declared secret keys removed.
 pub trait BoardSettingsEditor: Render {
+    /// Optional non-secret content between Background updates and connection
+    /// fields. Reads cached state only; shares this editor's lifecycle.
+    fn lead(&mut self, _cx: &mut Context<Self>) -> Option<AnyElement> {
+        None
+    }
     /// Includes invalid input so dirty-state tracking does not lose edits.
     fn snapshot(&self, cx: &App) -> Value;
     /// Only settings keys owned by this editor, validated before any write.
@@ -20,6 +25,7 @@ pub trait BoardSettingsEditor: Render {
 }
 
 type Snapshot = Rc<dyn Fn(&App) -> Value>;
+type Lead = Rc<dyn Fn(&mut App) -> Option<AnyElement>>;
 type Values = Rc<dyn Fn(&App) -> Result<Map<String, Value>, String>>;
 type Enabled = Rc<dyn Fn(bool, &mut App)>;
 type Observer = Rc<dyn Fn(Box<dyn FnMut(&mut App)>, &mut App) -> Subscription>;
@@ -27,6 +33,7 @@ type Observer = Rc<dyn Fn(Box<dyn FnMut(&mut App)>, &mut App) -> Subscription>;
 /// Type-erased view and draft readers, with no dependency on the app shell.
 pub struct SettingsEditor {
     view: AnyView,
+    lead: Lead,
     snapshot: Snapshot,
     values: Values,
     enabled: Enabled,
@@ -36,11 +43,13 @@ pub struct SettingsEditor {
 impl SettingsEditor {
     pub fn new<T: BoardSettingsEditor>(entity: Entity<T>) -> Self {
         let snapshot = entity.clone();
+        let lead = entity.clone();
         let values = entity.clone();
         let enabled = entity.clone();
         let observed = entity.clone();
         Self {
             view: entity.into(),
+            lead: Rc::new(move |cx| lead.update(cx, |editor, cx| editor.lead(cx))),
             snapshot: Rc::new(move |cx| snapshot.read(cx).snapshot(cx)),
             values: Rc::new(move |cx| values.read(cx).values(cx)),
             enabled: Rc::new(move |on, cx| {
@@ -54,6 +63,11 @@ impl SettingsEditor {
 
     pub fn view(&self) -> AnyView {
         self.view.clone()
+    }
+
+    /// Render optional lead content from the retained editor's cached state.
+    pub fn lead(&self, cx: &mut App) -> Option<AnyElement> {
+        (self.lead)(cx)
     }
 
     pub fn snapshot(&self, cx: &App) -> Value {

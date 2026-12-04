@@ -56,6 +56,7 @@ fn open(root: &Path, cx: &mut TestAppContext) -> WindowHandle<Settings> {
             let mut board = super::navigation_tests::registration();
             board.id = id;
             board.settings.sections = &[];
+            board.settings.background_updates = true;
             board.settings_editor = Some(factory);
             board.connection = ConnectionSettings::new(FIELDS);
             board
@@ -95,6 +96,21 @@ fn show(settings: WindowHandle<Settings>, id: &'static str, cx: &mut TestAppCont
             cx.notify();
         })
         .unwrap();
+}
+
+#[gpui_kit::test]
+fn settings_lead_precedes_secrets_and_regular_editor(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    let settings = open(root.path(), cx);
+    show(settings, "example-service", cx);
+    render(settings, cx, |window, _| {
+        let lead = window.find("fixture-settings-lead");
+        assert_eq!(lead.label(), Some("Connection status"));
+        assert!(window.find("settings-background-row").bounds().bottom() <= lead.bounds().top());
+        let secret = window.within(ROW).find("secret-input");
+        assert!(lead.bounds().bottom() <= secret.bounds().top());
+        assert!(secret.bounds().bottom() <= window.find("fixture-editor-input").bounds().top());
+    });
 }
 
 fn save(settings: WindowHandle<Settings>, cx: &mut TestAppContext) {

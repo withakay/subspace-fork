@@ -77,8 +77,11 @@ secret values are ignored and are not carried into a later owner-only write.
 Other valid settings and unknown keys remain available to the Space.
 
 For a non-secret connection status, render the line in the Space's
-`BoardSettingsEditor` view using Space-owned background state. Keep tokens out
-of status text and do not perform I/O in render.
+optional `BoardSettingsEditor::lead` using Space-owned background state.
+The host places it directly after Background updates and before the
+connection fields. The default is no lead content. It shares the editor's
+draft, notifications and enabled state, and does not change Save or Cancel.
+Keep tokens out of status text and do not perform I/O in either renderer.
 
 ## Private transaction API
 

@@ -35,6 +35,7 @@ Layout and UI
 Settings and configuration
 - [ ] `settings()` description; notifications and background updates opt-ins decided
 - [ ] Service connections (`connection_settings`) or the board's own config file and editor
+- [ ] Optional `BoardSettingsEditor::lead` for non-secret cached status before connection fields, or no lead content
 - [ ] Secret keys in the per-Space file declared and never loaded into UI state
 - [ ] Feature flags for experiments
 
