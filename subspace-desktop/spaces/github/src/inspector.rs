@@ -21,8 +21,9 @@ use crate::Github;
 use crate::detail::OnAction;
 use crate::model::{CHECKS_SHOWN, check_summary};
 use crate::peek::{self, Allowed, ItemAction};
-use crate::rows::{state_glyph, state_label};
+use crate::rows::state_pill;
 
+mod full_detail;
 mod status_rows;
 
 pub(crate) use status_rows::link_label;
@@ -58,10 +59,14 @@ impl Github {
         if self.list.open_row().is_none() {
             inspector = inspector.action(open_button(key, cx));
         }
+        let inspector = inspector
+            .action(github_button(item.url.clone()))
+            .on_close(CLOSE_LABEL, close);
+        if self.full_detail {
+            return inspector.child(full_detail::body(self, &item, cx));
+        }
         let footer = self.inspector_footer(&item, cx);
         inspector
-            .action(github_button(item.url.clone()))
-            .on_close(CLOSE_LABEL, close)
             .child(self.lead(&item, cx))
             .children(self.inspector_sections(&item, cx))
             .footer(footer)
@@ -281,21 +286,8 @@ impl Github {
 }
 
 /// The state's glyph and word, in the state's tone.
-pub(crate) fn state_line(id: &'static str, item: &GhItem, cx: &App) -> AnyElement {
-    let tokens = Tokens::current(cx);
-    let glyph = state_glyph(item);
-    let colour = tokens.glyph(&glyph);
-    let label = state_label(item);
-    h_flex()
-        .id(id)
-        .aria_label(label)
-        .test_support()
-        .gap_1p5()
-        .text_size(tokens.secondary_size())
-        .text_color(colour)
-        .child(glyph.text.clone())
-        .child(label)
-        .into_any_element()
+pub(crate) fn state_line(id: &'static str, item: &GhItem, _cx: &App) -> AnyElement {
+    h_flex().child(state_pill(id, item)).into_any_element()
 }
 
 fn empty_inspector(cx: &App) -> Inspector {

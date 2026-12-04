@@ -3,14 +3,16 @@
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Div, FontWeight, InteractiveElement as _, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AnyElement, App, Div, FontWeight, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    px,
 };
 use subspace_framework::client_github::model::{
     GhItem, GhItemDetail, ItemKind, display_name, short_login,
 };
-use subspace_framework::dashboard::Tokens;
+use subspace_framework::dashboard::badge::Pill;
 use subspace_framework::dashboard::list::{Detail, ServiceLink};
+use subspace_framework::dashboard::{Tokens, Tone};
 
 mod actions;
 mod panel;
@@ -53,10 +55,13 @@ impl Mode {
 
 type Prop = (SharedString, SharedString);
 
+/// The label of the state property, which the panels draw as a pill.
+pub const STATE: &str = "State";
+
 /// The panel's heading and properties.
 pub fn detail(item: &GhItem, full: Option<&GhItemDetail>, now: i64) -> Detail {
     let mut props: Vec<Prop> = vec![
-        ("State".into(), state_label(item).into()),
+        (STATE.into(), state_label(item).into()),
         ("Author".into(), author_text(item).into()),
     ];
     if item.kind == ItemKind::Pr {
@@ -198,9 +203,14 @@ const TITLE_SIZE_PX: f32 = 16.;
 const PROPERTY_HEIGHT_PX: f32 = 28.;
 const LABEL_WIDTH_PX: f32 = 96.;
 
-/// The panel frame's properties, for the panel over the diff view (the
-/// shared list draws its own).
-pub fn props(detail: &Detail, tokens: &Tokens) -> Div {
+/// The panel frame's properties, for the panel over the diff view and the
+/// full detail in the inspector (the shared list draws its own). `state`
+/// draws the State property as GitHub's state pill.
+pub fn props(
+    detail: &Detail,
+    state: Option<(subspace_framework::dashboard::panel::IconName, Tone)>,
+    tokens: &Tokens,
+) -> Div {
     v_flex()
         .child(
             div()
@@ -227,9 +237,29 @@ pub fn props(detail: &Detail, tokens: &Tokens) -> Div {
                         .flex_1()
                         .min_w_0()
                         .text_color(tokens.fg_strong)
-                        .child(value.clone()),
+                        .child(prop_value(label, value, state)),
                 )
         }))
+}
+
+/// A property's value, or the state's pill.
+fn prop_value(
+    label: &SharedString,
+    value: &SharedString,
+    state: Option<(subspace_framework::dashboard::panel::IconName, Tone)>,
+) -> AnyElement {
+    match state.filter(|_| label.as_ref() == STATE) {
+        Some((icon, tone)) => h_flex()
+            .child(
+                Pill::new("gh-detail-state", value.clone())
+                    .hue(tone)
+                    .icon(icon)
+                    .state()
+                    .aria_label(format!("State: {value}")),
+            )
+            .into_any_element(),
+        None => value.clone().into_any_element(),
+    }
 }
 
 /// "short · Name" for the assignee menu.

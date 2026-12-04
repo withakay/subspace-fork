@@ -81,6 +81,8 @@ If you want to build a Space or know what the Framework offers one, read
 
 ## Change records
 
+- [PRs state pill, arrow keys and full detail](changes/prs-state-pill/README.md):
+  `Pill::state`, `prop_pill`, `glyph_slot` and the PRs Space.
 - [Linked screenshots and wider docks](changes/linked-screenshots-and-docks/README.md)
   covers service-rendered screenshot links and the workspace dock width limits.
 - [Reveal focused controls](changes/reveal-focus/README.md): shared keyboard

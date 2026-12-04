@@ -36,12 +36,35 @@ pub fn render_body(id: impl Into<ElementId>, body: &Body, tokens: &Tokens) -> An
     }
 }
 
+/// A property's status pill: its glyph and tone, where the dashboard draws
+/// the property as one.
+type PropPill = Option<(crate::panel::IconName, crate::Tone)>;
+
+/// A property's value: a status pill with its glyph and the value as text,
+/// or the selectable plain value.
+fn prop_value(id: ElementId, value: &SharedString, pill: PropPill) -> AnyElement {
+    match pill {
+        Some((icon, tone)) => h_flex()
+            .child(
+                crate::badge::Pill::new(id, value.clone())
+                    .hue(tone)
+                    .icon(icon)
+                    .state(),
+            )
+            .into_any_element(),
+        // Selectable, so the panel's menu can copy a value or send it to
+        // the chat.
+        None => rich::plain_text(id, value).into_any_element(),
+    }
+}
+
 /// The label and value pairs at the top of the panel.
-fn panel_props(detail: &Detail, tokens: &Tokens) -> Div {
+fn panel_props(detail: &Detail, pills: &[PropPill], tokens: &Tokens) -> Div {
     let id = detail.id.clone();
     v_flex()
         .text_size(tokens.row_font)
         .children(detail.props.iter().enumerate().map(|(at, (label, value))| {
+            let pill = pills.get(at).copied().flatten();
             h_flex()
                 .min_h(px(PROP_ROW_MIN_HEIGHT_PX))
                 .gap_3()
@@ -57,11 +80,10 @@ fn panel_props(detail: &Detail, tokens: &Tokens) -> Div {
                         .flex_1()
                         .min_w_0()
                         .text_color(tokens.fg_strong)
-                        // Selectable, so the panel's menu can copy a value
-                        // or send it to the chat.
-                        .child(rich::plain_text(
+                        .child(prop_value(
                             ElementId::Name(format!("prop-{id}-{at}").into()),
                             value,
+                            pill,
                         )),
                 )
         }))
@@ -96,15 +118,26 @@ fn panel_section(
         ))
 }
 
+/// The dashboard's extra content under the sections, and whether that
+/// content owns the scrolling.
+struct Extra {
+    content: Option<AnyElement>,
+    owns_scroll: bool,
+}
+
 /// Everything the panel scrolls: the title, the properties, the sections
 /// and the dashboard's extra content.
 fn panel_body(
     detail: &Detail,
-    extra: Option<AnyElement>,
+    pills: &[PropPill],
+    extra: Extra,
     tokens: &Tokens,
     heading_font: SharedString,
-    content_owns_scroll: bool,
 ) -> Div {
+    let Extra {
+        content: extra,
+        owns_scroll: content_owns_scroll,
+    } = extra;
     let sections =
         detail.sections.iter().enumerate().map(|(index, section)| {
             panel_section(&detail.id, index, section, tokens, &heading_font)
@@ -123,7 +156,7 @@ fn panel_body(
                 .text_color(tokens.fg_strong)
                 .child(detail.title.clone()),
         )
-        .child(panel_props(detail, tokens).flex_shrink_0())
+        .child(panel_props(detail, pills, tokens).flex_shrink_0())
         .children(sections)
         .children(extra.map(|extra| {
             v_flex()
@@ -157,13 +190,21 @@ pub(crate) fn detail_panel<D: ListDashboard>(
     let extra = board.panel_extra(&row.key, cx);
     let tokens = Tokens::current(cx);
     let content_owns_scroll = board.panel_content_owns_scroll(&row.key);
+    let pills: Vec<PropPill> = detail
+        .props
+        .iter()
+        .map(|(label, _)| board.prop_pill(&row.key, label))
+        .collect();
     let body = PanelBody {
         content: panel_body(
             &detail,
-            extra,
+            &pills,
+            Extra {
+                content: extra,
+                owns_scroll: content_owns_scroll,
+            },
             &tokens,
             heading_font(cx),
-            content_owns_scroll,
         )
         .into_any_element(),
         footer: board.panel_footer(&row.key, cx),

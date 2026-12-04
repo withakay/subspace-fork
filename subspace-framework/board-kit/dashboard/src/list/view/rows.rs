@@ -80,10 +80,7 @@ fn title(id: impl Into<ElementId>, text: SharedString, wrap: bool) -> truncated:
 }
 
 fn glyph(glyph: &Glyph, tokens: &Tokens) -> Div {
-    div()
-        .flex_shrink_0()
-        .text_color(tokens.glyph(glyph))
-        .child(glyph.text.clone())
+    super::super::glyph_slot(glyph, tokens)
 }
 
 /// A group header's trailing status marks, right of its name and count.

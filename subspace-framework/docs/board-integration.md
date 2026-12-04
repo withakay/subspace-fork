@@ -247,13 +247,16 @@ its states: `workspace::Navigator`, `workspace::Toolbar`,
   each in its [group](design-guide.md#context-menus)), `extend_row_menu`,
   `row_submenus`, `group_menu`, `group_indicators`, `group_captions` (quiet
   labels inside a group, such as SHIPS and PEOPLE, that are not rows),
-  `row_leading`, `row_emphasis`, `row_accessible_label`,
+   `row_leading`, `row_emphasis`, `row_accessible_label`,
+   `prop_pill` (an optional status glyph and tone for a detail property),
   `empty_message`, `empty_actions`, `failed_actions` and `failed_note`
   (a board's own actions before Retry in the failed state, such as a
   sign-in, and a line under them), `panel_extra`, `panel_footer`,
   `panel_scroll_handle`, `panel_content_owns_scroll`, `min_list_width` and
   `can_navigate`. Change selection from outside the list's keys with
-  `list::update`, so the hooks still run.
+   `list::update`, so the hooks still run.
+   Use `list::glyph_slot` in a custom `row_leading` to preserve the shared
+   fixed-width glyph alignment.
 - **Use it when**: the board shows items with details. Boards with another
   layout (Space Lab, Web) draw their own view with the same widgets.
 - **Example**: `spaces/github/src/lib.rs`; `spaces/irc/src/view.rs` for avatars

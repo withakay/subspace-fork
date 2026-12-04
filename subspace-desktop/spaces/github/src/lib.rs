@@ -110,6 +110,10 @@ actions!(
         CollapseGroup,
         /// Expand the repository.
         ExpandGroup,
+        /// The next pull request in the list, past repository headers.
+        NextPullRequest,
+        /// The previous pull request in the list, past repository headers.
+        PreviousPullRequest,
     ]
 );
 
@@ -119,6 +123,7 @@ const KEYS: &[KeyHelp] = &[
         "j / k",
         "Next / previous row (on a page: next / previous pull request)",
     ),
+    KeyHelp::new("↓ / ↑", "Next / previous pull request"),
     KeyHelp::new(
         "Enter",
         "Open the pull request's page; on a repository, collapse or expand it",
@@ -375,6 +380,9 @@ pub struct Github {
     /// Whether the inspector (the detail panel) shows; stored as
     /// `github.inspector`.
     inspector_open: bool,
+    /// The inspector shows the full detail (properties, reviewers, actions,
+    /// checks, the description and the activity) rather than the summary.
+    full_detail: bool,
     /// The one repository the list shows, if any. Kept in memory only.
     repo_filter: Option<String>,
     /// The workspace's text edge, read at each render for the list's rows.
@@ -1498,6 +1506,24 @@ impl Github {
     }
 }
 
+impl Github {
+    /// Whether the inspector shows the full detail of the selected pull
+    /// request rather than its summary.
+    // qual:api - an app that shows the PRs Space reads it.
+    pub fn full_detail(&self) -> bool {
+        self.full_detail
+    }
+
+    /// Shows the full detail in the inspector, or the summary again.
+    // qual:api - an app that shows the PRs Space sets it.
+    pub fn set_full_detail(&mut self, full: bool, cx: &mut Context<Self>) {
+        if self.full_detail != full {
+            self.full_detail = full;
+            cx.notify();
+        }
+    }
+}
+
 impl EventEmitter<DashboardEvent> for Github {}
 
 fn configured_client(cx: &App) -> Option<Arc<Client>> {
@@ -1639,6 +1665,7 @@ impl Dashboard for Github {
             detail_prefetch: None,
             _accounts_task: None,
             navigator_open: layout::dock_open(cx, layout::NAVIGATOR_KEY),
+            full_detail: false,
             inspector_open: layout::dock_open(cx, layout::INSPECTOR_KEY),
             repo_filter: None,
             text_edge: layout::current_text_edge(cx),
@@ -1669,6 +1696,8 @@ impl Dashboard for Github {
             KeyBinding::new("y", CopyUrl, context),
             KeyBinding::new("left", CollapseGroup, context),
             KeyBinding::new("right", ExpandGroup, context),
+            KeyBinding::new("down", NextPullRequest, context),
+            KeyBinding::new("up", PreviousPullRequest, context),
         ]);
         diff::view::bind_keys(cx);
         close_pull_request::bind_keys(cx);
@@ -1917,12 +1946,9 @@ impl ListDashboard for Github {
     fn row_leading(&self, row: &Row, cx: &App) -> Option<AnyElement> {
         let tokens = Tokens::current(cx);
         Some(
-            div()
+            list::glyph_slot(&row.icon, &tokens)
                 .id(SharedString::from(format!("gh-row:{}", row.key)))
                 .test_support()
-                .flex_shrink_0()
-                .text_color(tokens.glyph(&row.icon))
-                .child(row.icon.text.clone())
                 .into_any_element(),
         )
     }
@@ -1933,6 +1959,16 @@ impl ListDashboard for Github {
 
     fn list_mut(&mut self) -> &mut ListState {
         &mut self.list
+    }
+
+    /// The State property as GitHub's state pill.
+    fn prop_pill(
+        &self,
+        key: &str,
+        label: &str,
+    ) -> Option<(IconName, subspace_framework::dashboard::Tone)> {
+        let item = self.find_item(key).filter(|_| label == detail::STATE)?;
+        Some(rows::state_icon(item))
     }
 
     fn detail(&self, key: &str) -> Option<Detail> {
@@ -2024,7 +2060,11 @@ impl Github {
         let full = self.account_data().and_then(|a| a.details.get(&item.key));
         let detail = detail::detail(&item, full, self.now);
         let body = gpui_kit::component::v_flex()
-            .child(detail::props(&detail, &tokens))
+            .child(detail::props(
+                &detail,
+                Some(rows::state_icon(&item)),
+                &tokens,
+            ))
             .child(detail::panel_extra(
                 self.panel_input(&item, &tokens),
                 &tokens,
@@ -2480,9 +2520,10 @@ mod tests {
     #[test]
     fn help_lists_include_close_and_keep_the_navigation_hints() {
         let (list, diff) = (key_help(false), key_help(true));
-        assert_eq!(list.len(), 18);
+        assert_eq!(list.len(), 19);
         assert_eq!(diff.len(), 12);
-        assert_eq!(list[3].key, "1 – 4");
+        assert_eq!(list[1].key, "↓ / ↑");
+        assert_eq!(list[4].key, "1 – 4");
         assert_eq!(diff[0].key, "n / p");
         assert!(list.iter().any(|key| key.key == "x"));
         assert!(diff.iter().any(|key| key.key == "x"));

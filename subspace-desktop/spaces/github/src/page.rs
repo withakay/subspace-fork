@@ -29,7 +29,7 @@ use subspace_framework::dashboard::{
 
 use crate::inspector::{short_title, state_line};
 use crate::peek::{self, Allowed};
-use crate::{Github, detail, github_section_icon};
+use crate::{Github, NextPullRequest, PreviousPullRequest, detail, github_section_icon};
 
 /// The page title's size before the theme scales it.
 const PAGE_TITLE_PX: f32 = 20.;
@@ -55,6 +55,42 @@ fn go_back(board: &mut Github, cx: &mut Context<Github>) {
     close_page(board, cx);
     if let Some(origin) = origin {
         cx.emit(DashboardEvent::Return(origin));
+    }
+}
+
+/// Down and Up: the next or previous pull request, past repository
+/// headers, which the inspector (or the open page) then shows.
+fn step_pull_request(board: &mut Github, step: isize, cx: &mut Context<Github>) {
+    list::update(board, cx, |list| {
+        if list.open_row().is_some() {
+            list.step_row(step);
+            return;
+        }
+        let rows: Vec<SharedString> = list.rows().map(|row| row.key.clone()).collect();
+        let visible = list.visible_keys();
+        let next = next_pull_request(&visible, &rows, list.selected(), step);
+        if let Some(key) = next {
+            list.select(key);
+        }
+    });
+}
+
+/// The pull request `step` lines from `current` among `visible`, skipping
+/// lines that are not `rows` (repository headers). With nothing selected,
+/// the first pull request. `None` at either end.
+pub(crate) fn next_pull_request(
+    visible: &[SharedString],
+    rows: &[SharedString],
+    current: Option<&SharedString>,
+    step: isize,
+) -> Option<SharedString> {
+    let is_row = |key: &&SharedString| rows.contains(key);
+    let Some(at) = current.and_then(|key| visible.iter().position(|k| k == key)) else {
+        return visible.iter().find(is_row).cloned();
+    };
+    match step.is_negative() {
+        true => visible[..at].iter().rev().find(is_row).cloned(),
+        false => visible[at + 1..].iter().find(is_row).cloned(),
     }
 }
 
@@ -295,6 +331,10 @@ fn path(item: &GhItem, back: IconButton, cx: &App) -> AnyElement {
 /// answers them first.
 pub(crate) fn with_page_keys(root: Stateful<Div>, cx: &mut Context<Github>) -> Stateful<Div> {
     root.on_action(cx.listener(|this, _: &CloseDetail, _, cx| close_page(this, cx)))
+        .on_action(cx.listener(|this, _: &NextPullRequest, _, cx| step_pull_request(this, 1, cx)))
+        .on_action(cx.listener(|this, _: &PreviousPullRequest, _, cx| {
+            step_pull_request(this, -1, cx);
+        }))
         .on_action(cx.listener(|this, _: &SelectNext, _, cx| step_selection(this, 1, cx)))
         .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| step_selection(this, -1, cx)))
 }
@@ -309,6 +349,46 @@ fn tab_title(title: &str) -> String {
     match title.char_indices().nth(TAB_TITLE_CHARS) {
         Some((at, _)) => format!("{}\u{2026}", title[..at].trim_end()),
         None => title.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod arrow_tests {
+    use super::next_pull_request;
+    use gpui_kit::SharedString;
+
+    fn keys(names: &[&'static str]) -> Vec<SharedString> {
+        names.iter().map(|name| SharedString::from(*name)).collect()
+    }
+
+    #[test]
+    fn arrows_step_between_pull_requests_past_repository_headers() {
+        let visible = keys(&["repo:a", "a#1", "a#2", "repo:b", "b#3"]);
+        let rows = keys(&["a#1", "a#2", "b#3"]);
+        let next = |current: Option<&str>, step| {
+            let current = current.map(SharedString::from);
+            next_pull_request(&visible, &rows, current.as_ref(), step)
+        };
+        assert_eq!(next(None, 1).as_deref(), Some("a#1"));
+        assert_eq!(next(Some("a#2"), 1).as_deref(), Some("b#3"));
+        assert_eq!(next(Some("b#3"), -1).as_deref(), Some("a#2"));
+        assert_eq!(next(Some("repo:b"), -1).as_deref(), Some("a#2"));
+        assert_eq!(next(Some("repo:a"), 1).as_deref(), Some("a#1"));
+        assert_eq!(next(Some("b#3"), 1), None);
+        assert_eq!(next(Some("a#1"), -1), None);
+    }
+
+    #[test]
+    fn arrows_ignore_folded_rows_and_handle_empty_or_stale_selection() {
+        let rows = keys(&["a#1", "b#2"]);
+        let visible = keys(&["repo:a", "repo:b", "b#2"]);
+        let hidden = SharedString::from("a#1");
+        assert_eq!(
+            next_pull_request(&visible, &rows, Some(&hidden), 1).as_deref(),
+            Some("b#2")
+        );
+        assert_eq!(next_pull_request(&[], &rows, None, 1), None);
+        assert_eq!(next_pull_request(&keys(&["repo:a"]), &rows, None, -1), None);
     }
 }
 

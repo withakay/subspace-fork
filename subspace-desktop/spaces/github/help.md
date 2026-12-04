@@ -445,7 +445,8 @@ field, the same letters are ordinary text.
 
 | Key | Action |
 | --- | --- |
-| `j` or Down, `k` or Up | Next or previous row. On a page, next or previous pull request. |
+| `j`, `k` | Next or previous row. On a page, next or previous pull request. |
+| Down, Up | Next or previous pull request, skipping repository headers. |
 | Home, End | First or last row. |
 | Enter | Open the pull request. On a repository, fold or unfold it. |
 | Left | Collapse the repository, or select the repository of the selected row. |
