@@ -27,6 +27,13 @@ const BUILDS: [f64; 3] = [4., 9., 6.];
 
 pub(crate) const ITEMS: &[Item] = &[
     Item {
+        name: "detail_list::DetailList",
+        source: "board-kit/dashboard/src/detail_list.rs",
+        used_in: "Collapsible secondary lists in detail panes and inspectors. Click the header or use Enter or Space. Lists with more than three items start folded; a new subject resets the choice.",
+        samples: detail_lists,
+        kit: None,
+    },
+    Item {
         name: "list::render",
         source: "board-kit/dashboard/src/list/view.rs",
         used_in: "The heading and context used by Issues, PRs and Actions, and grouped rows. Select a row, fold a group or use the arrow keys. Actions adds a note while a repository loads or when its filter matches nothing. A failure over retained rows shows the Space's recovery actions and progress note.",
@@ -55,6 +62,31 @@ pub(crate) const ITEMS: &[Item] = &[
         kit: None,
     },
 ];
+
+pub(super) fn detail_lists(
+    _: &ComponentGallery,
+    tokens: &Tokens,
+    _: &mut Window,
+    _: &mut Context<ComponentGallery>,
+) -> Vec<Sample> {
+    use subspace_dashboard::detail_list::DetailList;
+    [
+        (3, "Short list, initially expanded"),
+        (5, "Long list, initially folded"),
+    ]
+    .into_iter()
+    .map(|(count, caption)| {
+        let list = DetailList::new(
+            format!("gallery-detail-list-{count}"),
+            "Checks",
+            "component-gallery",
+        )
+        .subject("fixture")
+        .children((0..count).map(|index| div().child(format!("Check {}", index + 1))));
+        sample(caption, bounded(CAPTIONS_BOX, tokens, list))
+    })
+    .collect()
+}
 
 pub(super) fn group_captions(
     gallery: &ComponentGallery,

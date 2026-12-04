@@ -31,6 +31,7 @@ pub mod contrast;
 pub mod copy_details;
 pub mod dates;
 pub mod density;
+pub mod detail_list;
 pub mod dialog;
 pub mod dock_panel;
 pub mod feedback;

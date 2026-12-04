@@ -152,6 +152,12 @@ controls, including the gap after **Add a Space**.
 
 ### Inspector tabs
 
+Secondary lists in a detail pane or inspector use `detail_list::DetailList`.
+Its header shows the title, count and disclosure chevron. More than three
+items start folded, unless the Space sets `detail.collapse-after`. Click,
+Enter or Space toggles the list. Pass the selected item's account and scope
+as part of `subject`, so a different item resets the disclosure choice.
+
 When returning from a drill-in, restore focus to the control that opened it.
 If it and the other content controls are gone, `Inspector::track_tab` lets
 the Space return focus to the originating inspector tab. Bind the handle to
